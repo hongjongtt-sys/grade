@@ -813,7 +813,12 @@ function bindDrop(id, inputId, handler){
   ['dragenter','dragover'].forEach(ev => el.addEventListener(ev, e => { e.preventDefault(); if (!el.classList.contains('disabled')) el.classList.add('over'); }));
   ['dragleave','drop'].forEach(ev => el.addEventListener(ev, e => { e.preventDefault(); el.classList.remove('over'); }));
   el.addEventListener('drop', e => { e.stopPropagation(); dragDepth = 0; $('#dropOverlay').classList.remove('on'); });   // 칸에 직접 놓은 파일은 화면 전체 처리로 넘기지 않음
-  el.addEventListener('drop', e => { if (!el.classList.contains('disabled') && e.dataTransfer.files.length) handler([...e.dataTransfer.files]); });
+  el.addEventListener('drop', e => {
+    const fs = [...(e.dataTransfer?.files || [])];
+    const json = fs.find(f => /\.json$/i.test(f.name));
+    if (json){ if (V.mode) closeViewer(); openWork(json); return; }   // 작업 파일은 어느 칸에 놓아도 작업 파일로 열기
+    if (!el.classList.contains('disabled') && fs.length) handler(fs);
+  });
   inp.addEventListener('change', () => { if (inp.files.length) handler([...inp.files]); inp.value = ''; });
 }
 
@@ -1980,13 +1985,70 @@ $('#btnSaveJson').onclick = () => {
   const y = o ? o.vals[5] : (S.sem?.meta?.year ?? ''), sm = o ? o.vals[6] : (S.sem?.meta?.sem ?? '');
   const subj = (o ? o.vals[9] : '') || S.sem?.meta?.subject || '';
   const fname = `${y ? y + '-' : ''}${sm ? sm + '학기-' : ''}${subj ? norm(subj) + '-' : ''}성적산출기 작업.json`;
-  const blob = new Blob([JSON.stringify(data, workReplacer)], {type:'application/json'});
-  const url = URL.createObjectURL(blob);
+  const text = JSON.stringify(data, workReplacer);
+  saveWorkText(text, fname);
+};
+/* 크롬·엣지: 연 파일(또는 처음 저장한 파일)에 그대로 덮어쓰기. 다른 브라우저는 다운로드 */
+S.workHandle = null;
+const canFS = () => typeof window.showSaveFilePicker === 'function';
+function setWorkHandle(h){
+  S.workHandle = h || null;
+  $('#btnSaveJson').textContent = S.workHandle ? '💾 작업 저장 (덮어쓰기)' : '💾 작업 저장';
+  $('#btnSaveJson').title = S.workHandle ? `'${S.workHandle.name}' 파일에 덮어씁니다` : '중간고사·기말고사·학기말에 올린 내용(분할점수만 넣은 상태 포함)을 파일 하나(.json)로 저장합니다';
+}
+async function writeHandle(h, text){
+  if (h.queryPermission && (await h.queryPermission({mode:'readwrite'})) !== 'granted'){
+    if ((await h.requestPermission({mode:'readwrite'})) !== 'granted') throw new Error('파일에 쓸 권한을 받지 못했습니다.');
+  }
+  const w = await h.createWritable(); await w.write(text); await w.close();
+}
+function downloadText(text, fname){
+  const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
   const a = document.createElement('a'); a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-};
-async function openWork(f){
+}
+async function saveWorkText(text, fname){
+  const time = new Date().toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'});
+  if (!canFS()){ downloadText(text, fname); return; }
+  try {
+    let h = S.workHandle, fresh = false;
+    if (!h){
+      h = await window.showSaveFilePicker({suggestedName:fname, types:[{description:'성적산출기 작업 파일', accept:{'application/json':['.json']}}]});
+      fresh = true;
+    }
+    await writeHandle(h, text);
+    setWorkHandle(h);
+    setLoadMsg('saved', `<div class="msg ok">💾 ${fresh ? '저장했습니다' : '덮어썼습니다'}: ${esc(h.name)} (${time}). 다음부터 '작업 저장'은 이 파일에 덮어씁니다.</div>`);
+  } catch(err){
+    if (err && err.name === 'AbortError') return;   // 저장 창에서 취소
+    console.error(err);
+    downloadText(text, fname);
+    setLoadMsg('saved', `<div class="msg warn">⚠️ 원래 파일에 덮어쓰지 못해 다운로드 폴더에 새로 받았습니다 (${esc(err.message || err)}).</div>`);
+  }
+}
+// 화면에 끌어다 놓은 파일의 핸들(크롬·엣지): drop 이벤트 안에서 바로 받아 둬야 함
+let dropHandles = [];
+document.addEventListener('drop', e => {
+  dropHandles = [...(e.dataTransfer?.items || [])].filter(i => i.kind === 'file' && i.getAsFileSystemHandle)
+    .map(i => i.getAsFileSystemHandle().catch(() => null));
+}, true);
+// '다시 열기' 단추: 크롬·엣지는 파일 열기 창으로 열어 핸들을 기억
+$('#dropRestore').addEventListener('click', async e => {
+  if (typeof window.showOpenFilePicker !== 'function') return;
+  e.preventDefault();
+  try {
+    const [h] = await window.showOpenFilePicker({types:[{description:'작업 파일·결과 엑셀', accept:{'application/json':['.json'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});
+    const f = await h.getFile();
+    if (/\.json$/i.test(f.name)) await openWork(f, h); else await DROP['#dropRestore']([f]);
+  } catch(err){ if (err?.name !== 'AbortError'){ console.error(err); $('#fRestore').click(); } }
+});
+async function openWork(f, handle){
+  if (handle === undefined && dropHandles.length){
+    const hs = await Promise.all(dropHandles);
+    handle = hs.find(h => h && h.kind === 'file' && h.name === f.name) || null;
+  }
+  dropHandles = [];
   try {
     let d;
     try { d = JSON.parse(await f.text(), workReviver); } catch(e){ throw new Error('JSON 파일을 읽지 못했습니다.'); }
@@ -2009,7 +2071,8 @@ async function openWork(f){
     const desc = x => { const o = S.slots[x]; return o.roster ? `${x}(성적 ${o.roster.students.length}명)` : `${x}(분할점수만)`; };
     const have = [...['중간고사', '기말고사'].filter(x => S.slots[x]).map(desc), ...(S.semReal ? [`학기말 최종(${S.semReal.recs.size}명)`] : []), ...(S.perf.size ? [`수행평가 ${S.perf.size}개 영역`] : [])];
     S.msgs = {};
-    setLoadMsg('work', `<div class="msg ok">📂 작업 파일을 열었습니다: ${have.join(' · ') || '저장된 내용 없음'}. 위의 시험 버튼으로 바꿔 볼 수 있고, 남은 파일은 이어서 올리면 됩니다.</div>`);
+    setWorkHandle(handle && canFS() ? handle : null);
+    setLoadMsg('work', `<div class="msg ok">📂 작업 파일을 열었습니다: ${have.join(' · ') || '저장된 내용 없음'}. 위의 시험 버튼으로 바꿔 볼 수 있고, 남은 파일은 이어서 올리면 됩니다.${S.workHandle ? ` 💾 작업 저장을 누르면 '${esc(f.name)}' 파일에 덮어씁니다.` : ''}</div>`);
     recompute();
   } catch(err){ console.error(err); setLoadMsg('restore', `<div class="msg err">다시 열기 실패: ${esc(err.message)}</div>`); }
 }
