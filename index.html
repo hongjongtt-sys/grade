@@ -551,6 +551,28 @@ function parseCutFile(wb){
       const row = rows[r] || [];
       const cols = labels.map(L => row.findIndex(v => norm(v).toUpperCase() === L));
       if (cols.some(c => c < 0)) continue;
+      const up = rows[r - 1] || [];
+      const areaCol = up.findIndex(v => norm(v) === '고사/영역');
+      if (areaCol >= 0){
+        // 형식 C: 나이스 '학기말 추정분할점수' (중간·기말·수행·학기말최종이 한 파일에)
+        const kindCol = up.findIndex(v => norm(v).startsWith('정기시험/수행평가'));
+        const ratioCol = up.findIndex(v => norm(v) === '반영비율');
+        const subjC = up.findIndex(v => norm(v) === '과목');
+        const C = {type:'C', sheet:name, mid:null, fin:null, final:null, items:[], subject:''};
+        for (let rr = r + 1; rr < rows.length; rr++){
+          const x = rows[rr] || [];
+          const area = norm(x[areaCol]), kind = norm(kindCol >= 0 ? x[kindCol] : '');
+          if (subjC >= 0 && x[subjC] && !C.subject) C.subject = String(x[subjC]).replace(/\(\d+\)\s*$/, '').trim();
+          const cuts = cols.map(c => toNum(x[c]));
+          if (cuts.some(v => v == null)) continue;
+          const ratio = ratioCol >= 0 ? toNum(x[ratioCol]) : null;
+          if (kind.includes('최종')) C.final = cuts;
+          else if (area.includes('중간')) { C.mid = cuts; C.items.push({kind:'중간고사', ratio, cuts}); }
+          else if (area.includes('기말')) { C.fin = cuts; C.items.push({kind:'기말고사', ratio, cuts}); }
+          else C.items.push({kind:'수행평가', label:String(x[areaCol] || '').trim(), ratio, cuts});
+        }
+        if (C.mid || C.fin || C.final) return C;
+      }
       const subjCol = row.findIndex(v => norm(v) === '과목명' || norm(v) === '과목');
       if (subjCol >= 0){
         // 형식 B
@@ -812,8 +834,9 @@ bindDrop('#dropCuts', '#fCuts', async files => {
     const C = parseCutFile(await readFile(f));
     S.cutFile = C;
     $('#dropCuts').classList.add('ok');
-    $('#nCuts').textContent = `✓ ${f.name} (${C.type === 'A' ? '과목 파일' : '학교 전체 결과표 ' + C.list.length + '과목'})`;
-    if (C.type === 'A'){ fillCuts(C.cuts); $('#subjPick').classList.add('hide'); setLoadMsg('cuts', `<div class="msg ok">분할점수: '평균' 행 ${C.cuts.join(' / ')}</div>`); }
+    $('#nCuts').textContent = `✓ ${f.name} (${C.type === 'A' ? '과목 파일' : C.type === 'C' ? '학기말 추정분할점수' : '학교 전체 결과표 ' + C.list.length + '과목'})`;
+    if (C.type === 'C') applyCutC(C);
+    else if (C.type === 'A'){ fillCuts(C.cuts); $('#subjPick').classList.add('hide'); setLoadMsg('cuts', `<div class="msg ok">분할점수: '평균' 행 ${C.cuts.join(' / ')}</div>`); }
     else matchCutSubject();
     recompute();
   } catch(err){ console.error(err); setLoadMsg('cuts', `<div class="msg err">분할점수 읽기 실패: ${esc(err.message)}</div>`); }
@@ -866,6 +889,14 @@ function summarizeStatus(st){
   return Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ');
 }
 function fillCuts(cuts){ cuts.forEach((v, i) => $('#c' + i).value = v); }
+// 학기말 추정분할점수 파일: 중간고사 칸엔 중간고사 줄, 기말고사 칸엔 기말고사 줄
+function applyCutC(C){
+  const ex = S.exam === '기말고사' ? '기말고사' : '중간고사';
+  const cuts = ex === '기말고사' ? C.fin : C.mid;
+  $('#subjPick').classList.add('hide');
+  if (cuts){ fillCuts(cuts); setLoadMsg('cuts', `<div class="msg ok">분할점수: 학기말 추정분할점수 파일의 '${ex}' 줄 → ${cuts.join(' / ')}${C.mid && C.fin ? ' (다른 시험 칸에도 자동으로 들어갑니다)' : ''}</div>`); }
+  else setLoadMsg('cuts', `<div class="msg warn">⚠️ 파일에 '${ex}' 분할점수 줄이 없습니다. 직접 입력해 주세요.</div>`);
+}
 
 function matchCutSubject(){
   const C = S.cutFile; if (!C || C.type !== 'B') return;
@@ -933,7 +964,13 @@ function switchExam(target){
   const prev = S.exam;
   saveSlot(prev);
   setSeg('#examSeg', target);
-  loadSlot(target, prev !== '학기말' ? S.slots[prev] : (S.slots['중간고사'] || S.slots['기말고사']));
+  const from = prev !== '학기말' ? S.slots[prev] : (S.slots['중간고사'] || S.slots['기말고사']);
+  loadSlot(target, from);
+  const C = from?.cutFile;
+  if (target !== '학기말' && C?.type === 'C' && !S.cutFile && ['#c0', '#c1', '#c2', '#c3'].every(q => $(q).value === '')){
+    S.cutFile = C; applyCutC(C);
+    $('#dropCuts').classList.add('ok'); $('#nCuts').textContent = '✓ 학기말 추정분할점수 (다른 시험 칸에서 이어받음)';
+  }
   if (V.mode) closeViewer();
   return true;
 }
