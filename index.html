@@ -209,11 +209,29 @@ body.viewing{overflow:hidden}
       <div class="grid g4" id="semZone" style="display:none">
         <label class="drop" id="dropSem" style="grid-column:1/-1">
           <input type="file" accept=".xlsx,.xls,.xlsm" id="fSem" multiple>
-          <div class="t">학기말 성적일람표 <span class="tag req">필수 · 여러 개</span></div>
+          <div class="t">학기말 성적일람표 <span class="tag req">나이스 최종 · 여러 개</span></div>
           <div class="d">나이스 → 교과담임 → 성적조회/통계 → 학기말성적조회 → <b>성적일람표</b> (산출기준: 학기말, <b>받은점수기준</b> 권장). 강의실별 파일을 한꺼번에 여러 개 올릴 수 있습니다.<br>
           석차·석차등급·성취도는 나이스가 학년 전체 기준으로 계산한 값을 그대로 보여줍니다.</div>
           <div class="f" id="nSem"></div>
         </label>
+        <label class="drop" id="dropPerf" style="grid-column:span 2">
+          <input type="file" accept=".xlsx,.xls,.xlsm" id="fPerf" multiple>
+          <div class="t">수행평가 일람표 <span class="tag opt">미리 계산 · 영역마다 1개</span></div>
+          <div class="d">나이스 수행평가 → <b>교과목별 일람표조회-전체학급</b>. 영역 하나에 학년 전체 반이 들어 있는 파일이라 석차등급까지 계산됩니다.</div>
+          <div class="f" id="nPerf"></div>
+        </label>
+        <label class="drop" id="dropSemCut" style="grid-column:span 2">
+          <input type="file" accept=".xlsx,.xls,.xlsm" id="fSemCut">
+          <div class="t">학기말 분할점수 <span class="tag opt">미리 계산</span></div>
+          <div class="d">분할점수관리 → 학기말 추정분할점수산출 → 조회 → 과목별 출력 → <b>엑셀 저장</b>. 반영비율과 최종 분할점수를 읽습니다(아래에 직접 입력해도 됩니다).</div>
+          <div class="f" id="nSemCut"></div>
+        </label>
+        <div id="preBox" style="grid-column:1/-1;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--card2);min-width:0">
+          <div style="font-weight:700;font-size:14px">🧮 학기말 미리 계산 <span class="tag opt">나이스 마감 전</span></div>
+          <div class="muted" style="margin-top:4px;word-break:keep-all">중간·기말 칸에 올린 일람표 + 수행평가 일람표 + 학기말 분할점수로 합계·원점수·성취도·석차등급을 미리 계산합니다. 나이스 최종 일람표를 올리면 그 값으로 보여 주고, 미리 계산과 다른 학생을 알려 줍니다.</div>
+          <div class="chips" id="preStat" style="margin-top:10px"></div>
+          <div id="preInputs" style="margin-top:10px"></div>
+        </div>
       </div>
       <div class="grid g4" id="regZones">
         <label class="drop" id="dropRoster">
@@ -1022,7 +1040,7 @@ function recompute(){
   const ok = !!S.roster;
   applyMode();
   updateSegDots();
-  if (S.exam === '학기말'){ $('#bannerArea').innerHTML = ''; $('#results').classList.add('hide'); S.R = null; renderSem(); return; }
+  if (S.exam === '학기말'){ $('#bannerArea').innerHTML = ''; $('#results').classList.add('hide'); S.R = null; S.semPre = buildPre(); S.sem = S.semReal || S.semPre; renderPreBox(); renderSem(); return; }
   $('#semResults').classList.add('hide');
   if (ok && S.exam !== '학기말'){
     if (opt.cuts.some(v => v == null)) banner.push(`<div class="card msg warn" style="margin:0 0 16px">⚠️ 분할점수 4개를 모두 넣어야 성취도가 계산됩니다. (등급·석차는 계산됨)</div>`);
@@ -1413,22 +1431,22 @@ bindDrop('#dropSem', '#fSem', async files => {
   for (const f of files){
     try {
       const P = parseSemSheet(await readFile(f));
-      if (!S.sem) S.sem = {meta:{...P.meta}, items:P.items, dist:P.dist, summ:P.summ, rooms:[], recs:new Map(), files:[]};
+      if (!S.semReal) S.semReal = {meta:{...P.meta}, items:P.items, dist:P.dist, summ:P.summ, rooms:[], recs:new Map(), files:[]};
       else {
-        const same = norm(S.sem.meta.subject) === norm(P.meta.subject) && S.sem.items.length === P.items.length && S.sem.items.every((it, i) => it.label === P.items[i].label);
+        const same = norm(S.semReal.meta.subject) === norm(P.meta.subject) && S.semReal.items.length === P.items.length && S.semReal.items.every((it, i) => it.label === P.items[i].label);
         if (!same){ msgs.push(`<div class="msg err">⚠️ ${esc(f.name)}: 과목 또는 평가 항목이 먼저 올린 파일과 달라 건너뛰었습니다.</div>`); continue; }
       }
-      P.recs.forEach(r => S.sem.recs.set(semKey(r.cls, r.no), r));
-      S.sem.rooms = S.sem.rooms.filter(x => x.room !== P.meta.room);
-      S.sem.rooms.push({room:P.meta.room, n:P.recs.length, avg:P.summ.room || null});
-      S.sem.files.push(f.name);
+      P.recs.forEach(r => S.semReal.recs.set(semKey(r.cls, r.no), r));
+      S.semReal.rooms = S.semReal.rooms.filter(x => x.room !== P.meta.room);
+      S.semReal.rooms.push({room:P.meta.room, n:P.recs.length, avg:P.summ.room || null});
+      S.semReal.files.push(f.name);
       const nOk = P.recs.filter(r => r.n != null).length;
       msgs.push(`<div class="msg ok">${esc(f.name)}: ${P.meta.room != null ? P.meta.room + '강의실 · ' : ''}${P.recs.length}명 · 평가 항목 ${P.items.length}개${nOk < P.recs.length ? ` · 석차 없는 학생 ${P.recs.length - nOk}명` : ''}</div>`);
     } catch(err){ console.error(err); msgs.push(`<div class="msg err">${esc(f.name)} 읽기 실패: ${esc(err.message)}</div>`); }
   }
-  if (S.sem){
+  if (S.semReal){
     $('#dropSem').classList.add('ok');
-    $('#nSem').textContent = `✓ ${S.sem.files.length}개 파일 · ${S.sem.recs.size}명`;
+    $('#nSem').textContent = `✓ ${S.semReal.files.length}개 파일 · ${S.semReal.recs.size}명`;
   }
   setLoadMsg('sem', msgs.join(''));
   recompute();
@@ -1451,6 +1469,17 @@ function renderSem(){
     ['올린 반 평균 (합계)', fmt2(myAvg)], ['강의실', S.sem.rooms.map(x => x.room).filter(x => x != null).sort((a, b) => a - b).join(', ') || '—']
   ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   const w = [];
+  if (S.sem.pre){
+    const P = S.sem;
+    w.push(`<div class="msg info">🧮 <b>미리 계산 결과</b>입니다(학년 ${P.N}명 기준). 합계 = 점수 ÷ 만점 × 반영비율, 원점수 = 합계 반올림, 성취도는 원점수로 판정했습니다. 나이스 최종 일람표를 올리면 그 값으로 바뀝니다.${!P.hasCut ? '<br>⚠️ 학기말 최종 분할점수를 넣어야 성취도가 나옵니다.' : ''}${Math.abs(P.ratioSum - 100) > 1e-6 ? `<br>⚠️ 반영비율 합이 ${fmtS(P.ratioSum)}%입니다(100%가 아님).` : ''}${P.missing.length ? `<br>⚠️ 점수가 하나라도 빠진 ${P.missing.length}명은 계산에서 뺐습니다: ${P.missing.slice(0, 12).map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}${P.missing.length > 12 ? ' …' : ''}` : ''}</div>`);
+  } else if (S.semPre){
+    const diff = rows.map(r => ({r, p:S.semPre.allRecs.get(semKey(r.cls, r.no))}))
+      .filter(({r, p}) => p && ((S.semPre.hasCut && p.ach !== r.ach) || p.grade !== r.grade || Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005));
+    const cmp = rows.filter(r => S.semPre.allRecs.has(semKey(r.cls, r.no))).length;
+    if (cmp) w.push(diff.length
+      ? `<div class="msg warn">⚠️ 미리 계산과 나이스 최종 값이 다른 학생 ${diff.length}명 (미리 계산 → 나이스): ${diff.slice(0, 15).map(({r, p}) => `${semId(r)} ${p.ach || '—'}/${p.grade}등급 → ${esc(r.ach)}/${r.grade ?? '—'}등급${Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005 ? ` (합계 ${fmtS(p.sum)} → ${fmtS(r.sum)})` : ''}`).join(', ')}${diff.length > 15 ? ' …' : ''}</div>`
+      : `<div class="msg ok">✓ 미리 계산과 나이스 최종 값(합계·성취도·석차등급)이 ${cmp}명 모두 같습니다.</div>`);
+  }
   const noRank = rows.filter(r => r.rank == null);
   if (noRank.length) w.push(`<div class="msg warn">⚠️ 석차가 비어 있는 학생 ${noRank.length}명: ${noRank.map(r => semId(r) + (r.name ? ' ' + esc(r.name) : '')).join(', ')} (미이수·미응시 등)</div>`);
   $('#sWarn').innerHTML = w.join('');
@@ -1585,12 +1614,169 @@ function restoreSem(wb, cfg){
       rank:toNum(r[k('석차')]), tie:toNum(r[k('동석차수')]), n:toNum(r[k('수강자수')])});
   });
   switchExam('학기말');
-  S.sem = {...data, recs};
+  S.semReal = S.sem = {...data, recs};
   S.semCur = null;
   $('#dropSem').classList.add('ok');
   $('#nSem').textContent = `✓ 결과 파일에서 복원 · ${recs.size}명`;
   return recs.size;
 }
+
+
+/* ============================================================
+   학기말 미리 계산 (나이스 마감 전)
+   중간·기말 칸 일람표 + 수행평가 교과목별 일람표(영역별, 학년 전체) + 학기말 추정분할점수
+   ============================================================ */
+S.perf = new Map(); S.semCut = null; S.preW = {mid:null, fin:null, area:{}, cuts:[null, null, null, null]};
+function parsePerf(wb){
+  let label = '', full = null;
+  for (const name of wb.SheetNames) sheetRows(wb.Sheets[name]).slice(0, 25).forEach(r => (r || []).forEach(v => {
+    if (label || typeof v !== 'string' || !v.includes('영역만점')) return;
+    const m = v.match(/영\s*역\s*:\s*([\s\S]*?)\s*영역만점\s*:\s*([\d.]+)/);
+    if (m){ label = m[1].replace(/\s+/g, ' ').trim(); full = +m[2]; }
+  }));
+  const room = wb.SheetNames.some(n => sheetRows(wb.Sheets[n]).slice(0, 10).some(r => (r || []).some(v => norm(v).includes('수행평가강의실별일람표'))));
+  if (room) throw new Error('강의실별 일람표는 내 반 학생만 있어 석차등급을 계산할 수 없습니다. 나이스 수행평가 → 교과목별 일람표조회-전체학급 파일을 영역마다 올려 주세요.');
+  if (!label) throw new Error("'영역 : … 영역만점 : …' 줄을 찾지 못했습니다. 수행평가 교과목별 일람표(전체학급) 파일인지 확인해 주세요.");
+  const R = parseRoster(wb);
+  return {label, full, roster:{classes:R.classes, students:R.students, statuses:R.statuses, meta:R.meta}};
+}
+const semCutOf = () => S.semCut || ['중간고사', '기말고사'].map(x => S.slots[x]?.cutFile).find(C => C?.type === 'C') || null;
+const sameLabel = (a, b) => { const x = norm(a), y = norm(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+function fillPreFromCut(C, force){
+  const W = S.preW, it = C.items || [];
+  const set = (k, v) => { if (v != null && (force || W[k] == null)) W[k] = v; };
+  set('mid', it.find(x => x.kind === '중간고사')?.ratio);
+  set('fin', it.find(x => x.kind === '기말고사')?.ratio);
+  for (const lab of S.perf.keys()){
+    const hit = it.find(x => x.kind === '수행평가' && sameLabel(x.label, lab));
+    if (hit && hit.ratio != null && (force || W.area[lab] == null)) W.area[lab] = hit.ratio;
+  }
+  if (C.final) C.final.forEach((v, i) => { if (force || W.cuts[i] == null) W.cuts[i] = v; });
+}
+const round2 = x => Math.round(x * 100 + 1e-7) / 100;
+function buildPre(){
+  const mid = S.slots['중간고사'], fin = S.slots['기말고사'];
+  const C = semCutOf(); if (C) fillPreFromCut(C, false);
+  const areas = [...S.perf.values()], W = S.preW;
+  S.preNeed = C ? (C.items || []).filter(x => x.kind === '수행평가' && ![...S.perf.keys()].some(l => sameLabel(l, x.label))).map(x => x.label) : [];
+  if (!mid?.roster || !fin?.roster || !areas.length || S.preNeed.length) return null;
+  const ratios = [W.mid, W.fin, ...areas.map(a => W.area[a.label])];
+  if (ratios.some(v => v == null)) return null;
+  const pcts = $$('.pct').map(e => toNum(e.value));
+  if (pcts.some(v => v == null)) return null;
+  const grade = toNum(fin.vals[7]) || toNum(mid.vals[7]) || 0;
+  const fulls = [toNum(mid.vals[8]) || 100, toNum(fin.vals[8]) || 100, ...areas.map(a => a.full || 100)];
+  const maps = [mid.roster, fin.roster, ...areas.map(a => a.roster)].map(R => new Map(R.students.map(x => [semKey(x.cls, x.no), x.score])));
+  const keys = new Set(maps.flatMap(m => [...m.keys()]));
+  const list = [], missing = [];
+  for (const k of keys){
+    const [cls, no] = k.split('-').map(Number);
+    const v = maps.map(m => m.get(k));
+    if (v.some(x => x == null)){ missing.push({cls, no}); continue; }
+    const sum = round2(v.reduce((t, x, i) => t + x / fulls[i] * ratios[i], 0));
+    list.push({id:grade * 10000 + cls * 100 + no, cls, no, score:sum, vals:v});
+  }
+  if (!list.length) return null;
+  missing.sort((a, b) => a.cls - b.cls || a.no - b.no);
+  const R = computeAll(list, {cuts:[null, null, null, null], pcts, sdMode:'pop', style:'2'});
+  const cuts = W.cuts.map(toNum), hasCut = cuts.every(v => v != null);
+  const names = fin.names || mid.names;
+  const allRecs = new Map();
+  for (const x of R.sorted){
+    const raw = Math.round(x.score + 1e-7);
+    let ach = '';
+    if (hasCut){ ach = 'E'; for (let i = 0; i < 4; i++) if (raw >= cuts[i] - 1e-9){ ach = ACH[i]; break; } }
+    allRecs.set(semKey(x.cls, x.no), {cls:x.cls, no:x.no, name:names?.get(x.id) || '', vals:x.vals, sum:x.score, raw, ach,
+      grade:x.grade, rank:x.rank, tie:x.tie, n:R.N});
+  }
+  const my = new Set([...(mid.myCls || []), ...(fin.myCls || [])]);
+  const recs = new Map([...allRecs].filter(([, r]) => !my.size || my.has(r.cls)));
+  const all = [...allRecs.values()];
+  const stat = f => { const a = all.map(f); return {avg:a.reduce((t, x) => t + x, 0) / a.length, max:Math.max(...a), min:Math.min(...a)}; };
+  const cols = ratios.map((_, i) => stat(r => r.vals[i])), sumS = stat(r => r.sum), rawS = stat(r => r.raw);
+  const summ = {avg:{vals:cols.map(c => round2(c.avg)), sum:round2(sumS.avg), raw:round2(rawS.avg)},
+                max:{vals:cols.map(c => c.max), sum:sumS.max, raw:rawS.max},
+                min:{vals:cols.map(c => c.min), sum:sumS.min, raw:rawS.min},
+                subj:{raw:Math.round(sumS.avg * 10) / 10}};
+  const dist = {};
+  if (hasCut) ACH.forEach(a => { dist[a] = Math.round(all.filter(r => r.ach === a).length / all.length * 1000) / 10; });
+  const items = [{cat:'정기시험', label:'중간고사', ratio:W.mid}, {cat:'정기시험', label:'기말고사', ratio:W.fin},
+                 ...areas.map(a => ({cat:'수행평가', label:a.label, ratio:W.area[a.label]}))];
+  const meta = {year:toNum(fin.vals[5]) || toNum(mid.vals[5]), sem:toNum(fin.vals[6]) || toNum(mid.vals[6]), grade,
+                subject:fin.vals[9] || mid.vals[9] || C?.subject || '', basis:'미리 계산 · 나이스 마감 전'};
+  const ratioSum = ratios.reduce((t, x) => t + x, 0);
+  return {pre:true, meta, items, dist, summ, rooms:[], recs, allRecs, files:[], N:R.N, missing, hasCut, ratioSum};
+}
+let preSig = '';
+function renderPreBox(){
+  const mid = S.slots['중간고사'], fin = S.slots['기말고사'], C = semCutOf();
+  const chip = (ok, t) => `<span class="chip${ok ? ' on' : ''}" style="cursor:default">${ok ? '✓' : '○'} ${t}</span>`;
+  $('#preStat').innerHTML = [
+    chip(!!mid?.roster, `중간고사 일람표${mid?.roster ? ` ${mid.roster.students.length}명` : ' (중간고사 칸)'}`),
+    chip(!!fin?.roster, `기말고사 일람표${fin?.roster ? ` ${fin.roster.students.length}명` : ' (기말고사 칸)'}`),
+    chip(S.perf.size > 0 && !(S.preNeed || []).length, `수행평가 ${S.perf.size}${(S.preNeed || []).length ? '/' + (S.perf.size + S.preNeed.length) : ''}개 영역${(S.preNeed || []).length ? ` (빠진 영역: ${S.preNeed.join(', ')})` : ''}`),
+    chip(!!C, C ? '학기말 분할점수 파일' : '학기말 분할점수 (직접 입력 가능)'),
+    ...(S.semPre ? [chip(true, `미리 계산 ${S.semPre.N}명`)] : [])
+  ].join('');
+  const labs = [...S.perf.keys()];
+  const sig = labs.join('|');
+  const W = S.preW;
+  if (sig !== preSig || !$('#preInputs').innerHTML){
+    preSig = sig;
+    const fld = (k, lab, v, title) => `<label class="fld" title="${esc(title || lab)}">${esc(lab)}<input type="number" step="any" data-pw="${esc(k)}" value="${v ?? ''}"></label>`;
+    $('#preInputs').innerHTML =
+      `<h3 style="margin:0 0 6px">반영비율 (%)</h3><div class="cutrow">${fld('mid', '중간고사', W.mid)}${fld('fin', '기말고사', W.fin)}` +
+      labs.map((l, i) => fld('a:' + l, `수행 ${i + 1}`, W.area[l], l)).join('') + `</div>` +
+      (labs.length ? `<p class="muted" style="margin:6px 0 0">${labs.map((l, i) => `수행 ${i + 1}: ${esc(l)} (만점 ${S.perf.get(l).full})`).join(' · ')}</p>` : '') +
+      `<h3 style="margin:12px 0 6px">학기말 최종 분할점수 (원점수 기준)</h3><div class="cutrow">${['A/B', 'B/C', 'C/D', 'D/E'].map((l, i) => fld('c:' + i, l, W.cuts[i])).join('')}</div>`;
+  } else {
+    // 값만 맞춤 (입력 중인 칸은 그대로)
+    $$('#preInputs input').forEach(e => {
+      if (e === document.activeElement) return;
+      const k = e.dataset.pw, v = k === 'mid' ? W.mid : k === 'fin' ? W.fin : k.startsWith('a:') ? W.area[k.slice(2)] : W.cuts[+k.slice(2)];
+      e.value = v ?? '';
+    });
+  }
+}
+$('#preInputs').addEventListener('input', e => {
+  const k = e.target.dataset?.pw; if (!k) return;
+  const v = toNum(e.target.value), W = S.preW;
+  if (k === 'mid') W.mid = v; else if (k === 'fin') W.fin = v; else if (k.startsWith('a:')) W.area[k.slice(2)] = v; else W.cuts[+k.slice(2)] = v;
+  recompute();
+});
+function updatePerfUI(){
+  $('#dropPerf').classList.toggle('ok', S.perf.size > 0);
+  $('#nPerf').textContent = S.perf.size ? `✓ ${S.perf.size}개 영역: ${[...S.perf.values()].map(a => `${a.label} (${a.roster.students.length}명)`).join(' · ')}` : '';
+  $('#dropSemCut').classList.toggle('ok', !!S.semCut);
+  $('#nSemCut').textContent = S.semCut ? `✓ ${S.semCut.fileName || '학기말 추정분할점수'} · 최종 ${S.semCut.final ? S.semCut.final.join(' / ') : '없음'}` : '';
+}
+bindDrop('#dropPerf', '#fPerf', async files => {
+  switchExam('학기말');
+  const msgs = [];
+  for (const f of files){
+    try {
+      const P = parsePerf(await readFile(f));
+      S.perf.set(P.label, {...P, file:f.name});
+      msgs.push(`<div class="msg ok">${esc(f.name)}: 수행평가 '${esc(P.label)}' (만점 ${P.full}) · ${P.roster.classes.length}개 반 ${P.roster.students.length}명${P.roster.statuses.length ? ` · 점수 없는 칸 ${P.roster.statuses.length}개` : ''}</div>`);
+    } catch(err){ console.error(err); msgs.push(`<div class="msg err">${esc(f.name)} 읽기 실패: ${esc(err.message)}</div>`); }
+  }
+  updatePerfUI();
+  setLoadMsg('perf', msgs.join(''));
+  recompute();
+});
+bindDrop('#dropSemCut', '#fSemCut', async files => {
+  const f = files[0];
+  switchExam('학기말');
+  try {
+    const C = parseCutFile(await readFile(f));
+    if (C.type !== 'C') throw new Error('학기말 추정분할점수 파일이 아닙니다. 시험별 분할점수는 중간고사·기말고사 칸에 올려 주세요.');
+    S.semCut = {...C, fileName:f.name};
+    fillPreFromCut(C, true);
+    updatePerfUI();
+    setLoadMsg('semcut', `<div class="msg ok">학기말 분할점수: 최종 ${C.final ? C.final.join(' / ') : '(없음)'} · 반영비율 ${C.items.map(x => `${x.kind === '수행평가' ? x.label : x.kind} ${x.ratio ?? '?'}%`).join(', ')}</div>`);
+  } catch(err){ console.error(err); setLoadMsg('semcut', `<div class="msg err">학기말 분할점수 읽기 실패: ${esc(err.message)}</div>`); }
+  recompute();
+});
 
 /* ---------- 학생 확인 화면 (전체화면) ---------- */
 const V = {mode:null};
@@ -1785,10 +1971,11 @@ $('#btnSaveJson').onclick = () => {
   saveSlot(S.exam);
   const slots = {};
   ['중간고사', '기말고사'].forEach(ex => { if (slotUsed(S.slots[ex])) slots[ex] = {...S.slots[ex], msgs:{}}; });
-  if (!Object.keys(slots).length && !S.sem) return alert('저장할 내용이 없습니다. 먼저 성적 파일이나 분할점수를 넣어 주세요.');
+  if (!Object.keys(slots).length && !S.semReal && !S.perf.size && !S.semCut) return alert('저장할 내용이 없습니다. 먼저 성적 파일이나 분할점수를 넣어 주세요.');
   const data = {app:WORK_APP, ver:1, savedAt:new Date().toISOString(), exam:S.exam, style:S.style,
     pcts:$$('.pct').map(e => e.value), sdMode:$('#sdMode').value, slots,
-    sem:S.sem || null, semCur:S.semCur || null, semTxt:$('#nSem').textContent};
+    sem:S.semReal || null, semCur:S.semCur || null, semTxt:$('#nSem').textContent,
+    perf:[...S.perf.values()], semCut:S.semCut || null, preW:S.preW};
   const o = slots['기말고사'] || slots['중간고사'];
   const y = o ? o.vals[5] : (S.sem?.meta?.year ?? ''), sm = o ? o.vals[6] : (S.sem?.meta?.sem ?? '');
   const subj = (o ? o.vals[9] : '') || S.sem?.meta?.subject || '';
@@ -1807,17 +1994,20 @@ async function openWork(f){
     if (V.mode) closeViewer();
     S.slots = {};
     ['중간고사', '기말고사'].forEach(ex => { if (d.slots[ex]) S.slots[ex] = {...d.slots[ex], msgs:{}}; });
-    S.sem = d.sem || null; S.semCur = d.semCur || null;
-    $('#dropSem').classList.toggle('ok', !!S.sem); $('#nSem').textContent = S.sem ? (d.semTxt || '') : '';
+    S.semReal = S.sem = d.sem || null; S.semCur = d.semCur || null;
+    $('#dropSem').classList.toggle('ok', !!S.semReal); $('#nSem').textContent = S.semReal ? (d.semTxt || '') : '';
+    S.perf = new Map((d.perf || []).map(a => [a.label, a])); S.semCut = d.semCut || null;
+    S.preW = d.preW && d.preW.area ? d.preW : {mid:null, fin:null, area:{}, cuts:[null, null, null, null]};
+    preSig = '#'; updatePerfUI();
     if (Array.isArray(d.pcts)) $$('.pct').forEach((e, i) => { if (d.pcts[i] != null && d.pcts[i] !== '') e.value = d.pcts[i]; });
     $('#sdMode').value = d.sdMode === 'sample' ? 'sample' : 'pop';
     setSeg('#styleSeg', String(d.style || '2')); $('#failWrap').classList.toggle('hide', S.style !== '1');
     let ex = d.exam;
-    if (ex === '학기말' ? !S.sem : !S.slots[ex]) ex = ['기말고사', '중간고사'].find(x => S.slots[x]) || (S.sem ? '학기말' : '중간고사');
+    if (ex === '학기말' ? !(S.semReal || S.perf.size) : !S.slots[ex]) ex = ['기말고사', '중간고사'].find(x => S.slots[x]) || (S.semReal ? '학기말' : '중간고사');
     setSeg('#examSeg', ex);
     loadSlot(ex, null);
     const desc = x => { const o = S.slots[x]; return o.roster ? `${x}(성적 ${o.roster.students.length}명)` : `${x}(분할점수만)`; };
-    const have = [...['중간고사', '기말고사'].filter(x => S.slots[x]).map(desc), ...(S.sem ? [`학기말(${S.sem.recs.size}명)`] : [])];
+    const have = [...['중간고사', '기말고사'].filter(x => S.slots[x]).map(desc), ...(S.semReal ? [`학기말 최종(${S.semReal.recs.size}명)`] : []), ...(S.perf.size ? [`수행평가 ${S.perf.size}개 영역`] : [])];
     S.msgs = {};
     setLoadMsg('work', `<div class="msg ok">📂 작업 파일을 열었습니다: ${have.join(' · ') || '저장된 내용 없음'}. 위의 시험 버튼으로 바꿔 볼 수 있고, 남은 파일은 이어서 올리면 됩니다.</div>`);
     recompute();
@@ -1837,6 +2027,8 @@ function detectKind(wb){
       if (t.includes('반/번호')) has.slash = true;
       if (t === '정답') has.answer = true;
       if (typeof v === 'string' && v.includes('반') && v.includes('번호')) has.head = true;
+      if (t.includes('영역만점') || t.includes('수행평가교과목별일람표')) has.perf = true;
+      if (t.includes('수행평가강의실별일람표')) has.perfRoom = true;
       if (t.toUpperCase() === 'A/B') has.cut = true;
       if (t === '과목명') has.subj = true;
       if (t === '학번') has.id = true;
@@ -1846,13 +2038,15 @@ function detectKind(wb){
   if (has.sem) return 'sem';
   if (has.cut && has.subj) return 'cuts';   // 학교 전체 분할점수 결과표(데이터 시트가 함께 있어도)
   if (has.slash && has.answer) return 'ans';
+  if (has.perfRoom) return null;
+  if (has.perf) return 'perf';
   if (has.head) return 'roster';
   if (has.cut) return 'cuts';
   if (has.id && has.name) return 'names';
   return null;
 }
 const KIND = {restore:['#dropRestore', '결과 엑셀'], sem:['#dropSem', '학기말 성적일람표'], ans:['#dropAns', '정오표'],
-              roster:['#dropRoster', '전체 성적일람표'], cuts:['#dropCuts', '분할점수'], names:['#dropNames', '명단']};
+              roster:['#dropRoster', '전체 성적일람표'], perf:['#dropPerf', '수행평가 일람표'], cuts:['#dropCuts', '분할점수'], names:['#dropNames', '명단']};
 let dragDepth = 0;
 document.addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')){ dragDepth++; $('#dropOverlay').classList.add('on'); } });
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0){ dragDepth = 0; $('#dropOverlay').classList.remove('on'); } });
@@ -1871,10 +2065,11 @@ document.addEventListener('drop', async e => {
     catch(err){ unknown.push(f.name); }
   }
   // 결과 엑셀은 화면 전체를 바꾸므로 먼저, 그다음 일람표 → 분할점수 → 정오표 → 명단 순서
-  for (const k of ['restore', 'sem', 'roster', 'cuts', 'ans', 'names']){
+  for (const k of ['restore', 'sem', 'perf', 'roster', 'cuts', 'ans', 'names']){
     if (!groups[k]) continue;
     if (k === 'sem') switchExam('학기말');
-    if ((k === 'cuts' || k === 'names') && S.exam === '학기말') switchExam('중간고사');
+    if (k === 'cuts' && S.exam === '학기말'){ await DROP['#dropSemCut'](groups[k].slice(0, 1)); continue; }
+    if (k === 'names' && S.exam === '학기말') switchExam('중간고사');
     if (k === 'restore' || k === 'roster'){ for (const f of groups[k]) await DROP[KIND[k][0]]([f]); continue; }   // 중간·기말 파일을 함께 놓아도 각자 칸으로
     await DROP[KIND[k][0]](k === 'cuts' || k === 'names' ? groups[k].slice(0, 1) : groups[k]);
   }
