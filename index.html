@@ -1476,7 +1476,7 @@ function renderSem(){
   const w = [];
   if (S.sem.pre){
     const P = S.sem;
-    w.push(`<div class="msg info">🧮 <b>미리 계산 결과</b>입니다(학년 ${P.N}명 기준). 합계 = 점수 ÷ 만점 × 반영비율, 원점수 = 합계 반올림, 성취도는 원점수로 판정했습니다. 나이스 최종 일람표를 올리면 그 값으로 바뀝니다.${!P.hasCut ? '<br>⚠️ 학기말 최종 분할점수를 넣어야 성취도가 나옵니다.' : ''}${Math.abs(P.ratioSum - 100) > 1e-6 ? `<br>⚠️ 반영비율 합이 ${fmtS(P.ratioSum)}%입니다(100%가 아님).` : ''}${P.missing.length ? `<br>⚠️ 점수가 하나라도 빠진 ${P.missing.length}명은 계산에서 뺐습니다: ${P.missing.slice(0, 12).map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}${P.missing.length > 12 ? ' …' : ''}` : ''}</div>`);
+    w.push(`<div class="msg info">🧮 <b>미리 계산 결과</b>입니다(학년 ${P.N}명 기준). 합계 = 점수 ÷ 만점 × 반영비율, 원점수 = 합계 반올림, 성취도는 합계(소수점 그대로)로 판정했습니다. 나이스 최종 일람표를 올리면 그 값으로 바뀝니다.${!P.hasCut ? '<br>⚠️ 학기말 최종 분할점수를 넣어야 성취도가 나옵니다.' : ''}${Math.abs(P.ratioSum - 100) > 1e-6 ? `<br>⚠️ 반영비율 합이 ${fmtS(P.ratioSum)}%입니다(100%가 아님).` : ''}${P.missing.length ? `<br>⚠️ 점수가 하나라도 빠진 ${P.missing.length}명은 계산에서 뺐습니다: ${P.missing.slice(0, 12).map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}${P.missing.length > 12 ? ' …' : ''}` : ''}</div>`);
   } else if (S.semPre){
     const diff = rows.map(r => ({r, p:S.semPre.allRecs.get(semKey(r.cls, r.no))}))
       .filter(({r, p}) => p && ((S.semPre.hasCut && p.ach !== r.ach) || p.grade !== r.grade || Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005));
@@ -1690,7 +1690,7 @@ function buildPre(){
   for (const x of R.sorted){
     const raw = Math.round(x.score + 1e-7);
     let ach = '';
-    if (hasCut){ ach = 'E'; for (let i = 0; i < 4; i++) if (raw >= cuts[i] - 1e-9){ ach = ACH[i]; break; } }
+    if (hasCut){ ach = 'E'; for (let i = 0; i < 4; i++) if (x.score >= cuts[i] - 1e-9){ ach = ACH[i]; break; } }
     allRecs.set(semKey(x.cls, x.no), {cls:x.cls, no:x.no, name:names?.get(x.id) || '', vals:x.vals, sum:x.score, raw, ach,
       grade:x.grade, rank:x.rank, tie:x.tie, n:R.N});
   }
@@ -1733,7 +1733,7 @@ function renderPreBox(){
       `<h3 style="margin:0 0 6px">반영비율 (%)</h3><div class="cutrow">${fld('mid', '중간고사', W.mid)}${fld('fin', '기말고사', W.fin)}` +
       labs.map((l, i) => fld('a:' + l, `수행 ${i + 1}`, W.area[l], l)).join('') + `</div>` +
       (labs.length ? `<p class="muted" style="margin:6px 0 0">${labs.map((l, i) => `수행 ${i + 1}: ${esc(l)} (만점 ${S.perf.get(l).full})`).join(' · ')}</p>` : '') +
-      `<h3 style="margin:12px 0 6px">학기말 최종 분할점수 (원점수 기준)</h3><div class="cutrow">${['A/B', 'B/C', 'C/D', 'D/E'].map((l, i) => fld('c:' + i, l, W.cuts[i])).join('')}</div>`;
+      `<h3 style="margin:12px 0 6px">학기말 최종 분할점수 (합계 기준, 이상이면 위 성취도)</h3><div class="cutrow">${['A/B', 'B/C', 'C/D', 'D/E'].map((l, i) => fld('c:' + i, l, W.cuts[i])).join('')}</div>`;
   } else {
     // 값만 맞춤 (입력 중인 칸은 그대로)
     $$('#preInputs input').forEach(e => {
