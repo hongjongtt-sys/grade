@@ -198,10 +198,13 @@ body.viewing{overflow:hidden}
       <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px">
         <div><h2 style="margin:0">1. 파일 올리기</h2>
           <div class="muted" style="margin-top:4px">💡 어떤 파일이든 <b>화면 아무 곳에 끌어다 놓으면</b> 종류를 알아서 구분합니다 (결과 엑셀 포함, 여러 개 한꺼번에 가능)</div></div>
-        <label class="btn ghost" id="dropRestore" style="position:relative" title="이 웹앱에서 내려받은 성적산출 엑셀을 올리면 화면을 그대로 다시 엽니다">
-          <input type="file" accept=".xlsx" id="fRestore" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%">
-          📂 결과 엑셀 다시 열기
-        </label>
+        <div class="controls">
+          <button class="btn ghost" id="btnSaveJson" title="중간고사·기말고사·학기말에 올린 내용(분할점수만 넣은 상태 포함)을 파일 하나(.json)로 저장합니다">💾 작업 저장</button>
+          <label class="btn ghost" id="dropRestore" style="position:relative" title="'작업 저장'으로 받은 .json 파일이나, 이 웹앱에서 내려받은 결과 엑셀을 올리면 화면을 그대로 다시 엽니다">
+            <input type="file" accept=".json,.xlsx" id="fRestore" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%">
+            📂 다시 열기 (작업 파일·결과 엑셀)
+          </label>
+        </div>
       </div>
       <div class="grid g4" id="semZone" style="display:none">
         <label class="drop" id="dropSem" style="grid-column:1/-1">
@@ -406,7 +409,7 @@ body.viewing{overflow:hidden}
   </div>
   <div class="vbody" id="vOut"></div>
 </div>
-<div id="dropOverlay" class="noprint"><div>📥 여기에 놓으면 파일 종류를 알아서 구분해 엽니다<small>일람표 · 분할점수 · 정오표 · 학기말 성적일람표 · 명단 · 결과 엑셀</small></div></div>
+<div id="dropOverlay" class="noprint"><div>📥 여기에 놓으면 파일 종류를 알아서 구분해 엽니다<small>일람표 · 분할점수 · 정오표 · 학기말 성적일람표 · 명단 · 결과 엑셀 · 작업 파일(.json)</small></div></div>
 <div id="printArea"></div>
 
 <script>
@@ -1703,6 +1706,7 @@ function restoreFrom(wb){
 }
 bindDrop('#dropRestore', '#fRestore', async files => {
   const f = files[0];
+  if (/\.json$/i.test(f.name)) return openWork(f);
   try {
     const n = restoreFrom(await readFile(f));
     if (typeof n === 'object'){
@@ -1723,6 +1727,65 @@ bindDrop('#dropRestore', '#fRestore', async files => {
     recompute();
   } catch(err){ console.error(err); setLoadMsg('restore', `<div class="msg err">다시 열기 실패: ${esc(err.message)}</div>`); }
 });
+
+
+/* ---------- 작업 저장(.json) / 다시 열기: 중간·기말·학기말을 파일 하나로 ---------- */
+const WORK_APP = '성적산출기';
+function workReplacer(k, v){
+  if (v instanceof Map) return {__map:[...v.entries()]};
+  if (v instanceof Set) return {__set:[...v]};
+  return v;
+}
+function workReviver(k, v){
+  if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1){
+    if (Array.isArray(v.__map)) return new Map(v.__map);
+    if (Array.isArray(v.__set)) return new Set(v.__set);
+  }
+  return v;
+}
+const slotUsed = o => !!(o && o.vals && (o.roster || o.cutFile || o.ans || o.vals.slice(0, 5).some(v => v !== '')));
+$('#btnSaveJson').onclick = () => {
+  saveSlot(S.exam);
+  const slots = {};
+  ['중간고사', '기말고사'].forEach(ex => { if (slotUsed(S.slots[ex])) slots[ex] = {...S.slots[ex], msgs:{}}; });
+  if (!Object.keys(slots).length && !S.sem) return alert('저장할 내용이 없습니다. 먼저 성적 파일이나 분할점수를 넣어 주세요.');
+  const data = {app:WORK_APP, ver:1, savedAt:new Date().toISOString(), exam:S.exam, style:S.style,
+    pcts:$$('.pct').map(e => e.value), sdMode:$('#sdMode').value, slots,
+    sem:S.sem || null, semCur:S.semCur || null, semTxt:$('#nSem').textContent};
+  const o = slots['기말고사'] || slots['중간고사'];
+  const y = o ? o.vals[5] : (S.sem?.meta?.year ?? ''), sm = o ? o.vals[6] : (S.sem?.meta?.sem ?? '');
+  const subj = (o ? o.vals[9] : '') || S.sem?.meta?.subject || '';
+  const fname = `${y ? y + '-' : ''}${sm ? sm + '학기-' : ''}${subj ? norm(subj) + '-' : ''}성적산출기 작업.json`;
+  const blob = new Blob([JSON.stringify(data, workReplacer)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+};
+async function openWork(f){
+  try {
+    let d;
+    try { d = JSON.parse(await f.text(), workReviver); } catch(e){ throw new Error('JSON 파일을 읽지 못했습니다.'); }
+    if (!d || d.app !== WORK_APP || !d.slots) throw new Error("이 웹앱의 '작업 저장'으로 만든 파일이 아닙니다.");
+    if (V.mode) closeViewer();
+    S.slots = {};
+    ['중간고사', '기말고사'].forEach(ex => { if (d.slots[ex]) S.slots[ex] = {...d.slots[ex], msgs:{}}; });
+    S.sem = d.sem || null; S.semCur = d.semCur || null;
+    $('#dropSem').classList.toggle('ok', !!S.sem); $('#nSem').textContent = S.sem ? (d.semTxt || '') : '';
+    if (Array.isArray(d.pcts)) $$('.pct').forEach((e, i) => { if (d.pcts[i] != null && d.pcts[i] !== '') e.value = d.pcts[i]; });
+    $('#sdMode').value = d.sdMode === 'sample' ? 'sample' : 'pop';
+    setSeg('#styleSeg', String(d.style || '2')); $('#failWrap').classList.toggle('hide', S.style !== '1');
+    let ex = d.exam;
+    if (ex === '학기말' ? !S.sem : !S.slots[ex]) ex = ['기말고사', '중간고사'].find(x => S.slots[x]) || (S.sem ? '학기말' : '중간고사');
+    setSeg('#examSeg', ex);
+    loadSlot(ex, null);
+    const desc = x => { const o = S.slots[x]; return o.roster ? `${x}(성적 ${o.roster.students.length}명)` : `${x}(분할점수만)`; };
+    const have = [...['중간고사', '기말고사'].filter(x => S.slots[x]).map(desc), ...(S.sem ? [`학기말(${S.sem.recs.size}명)`] : [])];
+    S.msgs = {};
+    setLoadMsg('work', `<div class="msg ok">📂 작업 파일을 열었습니다: ${have.join(' · ') || '저장된 내용 없음'}. 위의 시험 버튼으로 바꿔 볼 수 있고, 남은 파일은 이어서 올리면 됩니다.</div>`);
+    recompute();
+  } catch(err){ console.error(err); setLoadMsg('restore', `<div class="msg err">다시 열기 실패: ${esc(err.message)}</div>`); }
+}
 
 /* ---------- 화면 아무 곳에 끌어다 놓기: 파일 종류 자동 구분 ---------- */
 function detectKind(wb){
@@ -1759,7 +1822,10 @@ document.addEventListener('dragleave', () => { if (--dragDepth <= 0){ dragDepth 
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').classList.remove('on');
-  const files = [...(e.dataTransfer?.files || [])].filter(f => /\.(xlsx|xlsm|xls|csv)$/i.test(f.name));
+  const all = [...(e.dataTransfer?.files || [])];
+  const json = all.find(f => /\.json$/i.test(f.name));
+  if (json){ await openWork(json); window.scrollTo({top: 0, behavior: 'smooth'}); return; }
+  const files = all.filter(f => /\.(xlsx|xlsm|xls|csv)$/i.test(f.name));
   if (!files.length) return;
   if (V.mode) closeViewer();
   const groups = {}, unknown = [];
