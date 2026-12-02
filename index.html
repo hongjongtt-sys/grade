@@ -217,7 +217,7 @@ body.viewing{overflow:hidden}
         <label class="drop" id="dropPerf" style="grid-column:span 2">
           <input type="file" accept=".xlsx,.xls,.xlsm" id="fPerf" multiple>
           <div class="t">수행평가 일람표 <span class="tag opt">미리 계산 · 영역마다 1개</span></div>
-          <div class="d">나이스 수행평가 → <b>교과목별 일람표조회-전체학급</b>. 영역 하나에 학년 전체 반이 들어 있는 파일이라 석차등급까지 계산됩니다.</div>
+          <div class="d">나이스 → 교과담임 → 수행평가조회/통계 → <b>교과목별일람표조회-전체학급</b> → 영역 선택 → 조회 → <b>엑셀 저장</b>. 영역 하나에 학년 전체 반이 들어 있는 파일이라 석차등급까지 계산됩니다.</div>
           <div class="f" id="nPerf"></div>
         </label>
         <label class="drop" id="dropSemCut" style="grid-column:span 2">
@@ -989,7 +989,7 @@ function switchExam(target){
   setSeg('#examSeg', target);
   const from = prev !== '학기말' ? S.slots[prev] : (S.slots['중간고사'] || S.slots['기말고사']);
   loadSlot(target, from);
-  const C = from?.cutFile;
+  const C = from?.cutFile?.type === 'C' ? from.cutFile : S.semCut;
   if (target !== '학기말' && C?.type === 'C' && !S.cutFile && ['#c0', '#c1', '#c2', '#c3'].every(q => $(q).value === '')){
     S.cutFile = C; applyCutC(C);
     $('#dropCuts').classList.add('ok'); $('#nCuts').textContent = '✓ 학기말 추정분할점수 (다른 시험 칸에서 이어받음)';
@@ -1640,7 +1640,7 @@ function parsePerf(wb){
     if (m){ label = m[1].replace(/\s+/g, ' ').trim(); full = +m[2]; }
   }));
   const room = wb.SheetNames.some(n => sheetRows(wb.Sheets[n]).slice(0, 10).some(r => (r || []).some(v => norm(v).includes('수행평가강의실별일람표'))));
-  if (room) throw new Error('강의실별 일람표는 내 반 학생만 있어 석차등급을 계산할 수 없습니다. 나이스 수행평가 → 교과목별 일람표조회-전체학급 파일을 영역마다 올려 주세요.');
+  if (room) throw new Error('강의실별 일람표는 내 반 학생만 있어 석차등급을 계산할 수 없습니다. 나이스 → 교과담임 → 수행평가조회/통계 → 교과목별일람표조회-전체학급 파일을 영역마다 올려 주세요.');
   if (!label) throw new Error("'영역 : … 영역만점 : …' 줄을 찾지 못했습니다. 수행평가 교과목별 일람표(전체학급) 파일인지 확인해 주세요.");
   const R = parseRoster(wb);
   return {label, full, roster:{classes:R.classes, students:R.students, statuses:R.statuses, meta:R.meta}};
@@ -1777,6 +1777,15 @@ bindDrop('#dropSemCut', '#fSemCut', async files => {
     if (C.type !== 'C') throw new Error('학기말 추정분할점수 파일이 아닙니다. 시험별 분할점수는 중간고사·기말고사 칸에 올려 주세요.');
     S.semCut = {...C, fileName:f.name};
     fillPreFromCut(C, true);
+    const filled = [];
+    [['중간고사', C.mid], ['기말고사', C.fin]].forEach(([ex, cuts]) => {
+      const o = S.slots[ex];
+      if (!cuts || !o?.vals || o.vals.slice(0, 4).some(v => v !== '')) return;
+      cuts.forEach((v, i) => o.vals[i] = String(v));
+      o.cutFile = C; o.ok[1] = true; o.txt[1] = '✓ 학기말 추정분할점수 (학기말 칸에서 이어받음)';
+      filled.push(ex);
+    });
+    if (filled.length) setLoadMsg('semcutfill', `<div class="msg ok">분할점수가 비어 있던 ${filled.join('·')} 칸에도 이 파일의 분할점수를 넣었습니다.</div>`);
     updatePerfUI();
     setLoadMsg('semcut', `<div class="msg ok">학기말 분할점수: 최종 ${C.final ? C.final.join(' / ') : '(없음)'} · 반영비율 ${C.items.map(x => `${x.kind === '수행평가' ? x.label : x.kind} ${x.ratio ?? '?'}%`).join(', ')}</div>`);
   } catch(err){ console.error(err); setLoadMsg('semcut', `<div class="msg err">학기말 분할점수 읽기 실패: ${esc(err.message)}</div>`); }
