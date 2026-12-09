@@ -144,6 +144,12 @@ footer{margin-top:26px;text-align:center;color:var(--tx2);font-size:13px;border-
 footer b{color:var(--green)}
 .hide{display:none!important}
 #printArea{display:none}
+#toast{position:fixed;right:18px;bottom:18px;z-index:300;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none;max-width:calc(100vw - 36px)}
+#toast div{background:var(--card,#fff);color:var(--tx);border:1px solid var(--line2);border-left:4px solid var(--green);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;box-shadow:0 8px 28px rgba(0,0,0,.18);opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;word-break:keep-all}
+#toast div.on{opacity:1;transform:none}
+#toast div.warn{border-left-color:var(--warn)}
+#toast small{display:block;font-weight:400;color:var(--tx2);font-size:12px;margin-top:2px}
+@media print{#toast{display:none!important}}
 #dropOverlay{position:fixed;inset:0;z-index:200;display:none;align-items:center;justify-content:center;background:rgba(243,245,249,.82);backdrop-filter:blur(6px);pointer-events:none}
 #dropOverlay.on{display:flex}
 #dropOverlay div{border:2px dashed var(--blue);border-radius:20px;padding:40px 48px;text-align:center;font-size:22px;font-weight:800;color:var(--blue);background:#fff}
@@ -458,6 +464,7 @@ body.viewing{overflow:hidden}
   <div class="vbody" id="vOut"></div>
 </div>
 <div id="dropOverlay" class="noprint"><div>📥 여기에 놓으면 파일 종류를 알아서 구분해 엽니다<small>일람표 · 분할점수 · 정오표 · 학기말 성적일람표 · 명단 · 결과 엑셀 · 작업 파일(.json)</small></div></div>
+<div id="toast" class="noprint" aria-live="polite"></div>
 <div id="printArea"></div>
 
 <script>
@@ -1381,6 +1388,7 @@ $('#btnXlsx').onclick = () => {
   const a = document.createElement('a'); a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('⬇ 엑셀을 내려받았습니다', `${fname} · 다운로드 폴더 · ${nowHM()}`);
 };
 
 /* ============================================================
@@ -1612,12 +1620,23 @@ $('#sBtnPrintOne').onclick = () => {
 };
 $('#sBtnPrint').onclick = () => { document.body.classList.remove('print-personal'); window.print(); };
 
+function toast(title, sub, warn){
+  const box = $('#toast'); if (!box) return;
+  const t = document.createElement('div');
+  if (warn) t.className = 'warn';
+  t.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+  box.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('on'));
+  setTimeout(() => { t.classList.remove('on'); setTimeout(() => t.remove(), 300); }, warn ? 5000 : 3000);
+}
+const nowHM = () => new Date().toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'});
 function downloadWb(wb, fname){
   const blob = new Blob([XLSX.write(wb, {bookType:'xlsx', type:'array'})], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = fname;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('⬇ 엑셀을 내려받았습니다', `${fname} · 다운로드 폴더 · ${nowHM()}`);
 }
 $('#sBtnXlsx').onclick = () => {
   if (!S.sem) return;
@@ -2189,7 +2208,7 @@ function downloadText(text, fname){
 }
 async function saveWorkText(text, fname){
   const time = new Date().toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit'});
-  if (!canFS()){ downloadText(text, fname); return; }
+  if (!canFS()){ downloadText(text, fname); toast('💾 작업을 저장했습니다', `${fname} · 다운로드 폴더 · ${time}`); return; }
   try {
     let h = S.workHandle, fresh = false;
     if (!h){
@@ -2199,11 +2218,13 @@ async function saveWorkText(text, fname){
     await writeHandle(h, text);
     setWorkHandle(h);
     setLoadMsg('saved', `<div class="msg ok">💾 ${fresh ? '저장했습니다' : '덮어썼습니다'}: ${esc(h.name)} (${time}). 다음부터 '작업 저장'은 이 파일에 덮어씁니다.</div>`);
+    toast(fresh ? '💾 작업을 저장했습니다' : '💾 작업을 덮어썼습니다', `${h.name} · ${time}`);
   } catch(err){
     if (err && err.name === 'AbortError') return;   // 저장 창에서 취소
     console.error(err);
     downloadText(text, fname);
     setLoadMsg('saved', `<div class="msg warn">⚠️ 원래 파일에 덮어쓰지 못해 다운로드 폴더에 새로 받았습니다 (${esc(err.message || err)}).</div>`);
+    toast('⚠️ 원래 파일에 덮어쓰지 못했습니다', `다운로드 폴더에 새로 받았습니다: ${fname}`, true);
   }
 }
 // 화면에 끌어다 놓은 파일의 핸들(크롬·엣지): drop 이벤트 안에서 바로 받아 둬야 함
