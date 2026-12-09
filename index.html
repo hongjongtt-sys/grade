@@ -121,6 +121,10 @@ tr.mine td:first-child{box-shadow:inset 3px 0 0 var(--green)}
 .gr1{color:var(--blue)}.gr2{color:var(--green)}.gr3{color:var(--tx)}.gr4{color:var(--warn)}.gr5{color:var(--red)}
 .anst th{position:static;background:#f1f3f8;min-width:56px}
 .anst td{min-width:34px}
+.abst td,.abst th{white-space:normal;word-break:keep-all}
+.abst select,.abst input{padding:5px 8px;font-size:13px;width:auto;min-width:0}
+.abst tr.need td{background:rgba(255,184,92,.10)}
+.abst .calc{font-size:11.5px;color:var(--tx2)}
 .pill{display:inline-block;min-width:26px;padding:1px 8px;border-radius:999px;font-weight:700;font-size:12.5px;background:#eef1f6}
 .warncell{color:var(--warn);text-align:left;white-space:normal;min-width:220px;font-size:12.5px}
 .bad{color:var(--red);font-weight:800}
@@ -256,6 +260,7 @@ body.viewing{overflow:hidden}
           <div class="muted" style="margin-top:4px;word-break:keep-all">중간·기말 칸에 올린 일람표 + 수행평가 일람표 + 학기말 분할점수로 합계·원점수·성취도·석차등급을 미리 계산합니다. 나이스 최종 일람표를 올리면 그 값으로 보여 주고, 미리 계산과 다른 학생을 알려 줍니다.</div>
           <div class="chips" id="preStat" style="margin-top:10px"></div>
           <div id="preInputs" style="margin-top:10px"></div>
+          <div id="preAbs" style="margin-top:14px"></div>
         </div>
       </div>
       <div class="grid g4" id="regZones">
@@ -1501,7 +1506,7 @@ function renderSem(){
   const w = [];
   if (S.sem.pre){
     const P = S.sem;
-    w.push(`<div class="msg info">🧮 <b>미리 계산 결과</b>입니다(학년 ${P.N}명 기준). 합계 = 점수 ÷ 만점 × 반영비율, 원점수 = 합계 반올림, 성취도는 합계(소수점 그대로)로 판정했습니다. 나이스 최종 일람표를 올리면 그 값으로 바뀝니다.${!P.hasCut ? '<br>⚠️ 학기말 최종 분할점수를 넣어야 성취도가 나옵니다.' : ''}${Math.abs(P.ratioSum - 100) > 1e-6 ? `<br>⚠️ 반영비율 합이 ${fmtS(P.ratioSum)}%입니다(100%가 아님).` : ''}${P.missing.length ? `<br>⚠️ 점수가 하나라도 빠진 ${P.missing.length}명은 계산에서 뺐습니다: ${P.missing.slice(0, 12).map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}${P.missing.length > 12 ? ' …' : ''}` : ''}</div>`);
+    w.push(`<div class="msg info">🧮 <b>미리 계산 결과</b>입니다(학년 ${P.N}명 기준). 합계 = 점수 ÷ 만점 × 반영비율, 원점수 = 합계 반올림, 성취도는 합계(소수점 그대로)로 판정했습니다. 나이스 최종 일람표를 올리면 그 값으로 바뀝니다.${!P.hasCut ? '<br>⚠️ 학기말 최종 분할점수를 넣어야 성취도가 나옵니다.' : ''}${Math.abs(P.ratioSum - 100) > 1e-6 ? `<br>⚠️ 반영비율 합이 ${fmtS(P.ratioSum)}%입니다(100%가 아님).` : ''}${P.missing.length ? `<br>⚠️ 결시 사유를 고르지 않았거나 인정점이 비어 있는 ${P.missing.length}명은 계산에서 뺐습니다(위 '결시생 · 인정점'에서 고르세요): ${P.missing.slice(0, 12).map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}${P.missing.length > 12 ? ' …' : ''}` : ''}${P.excluded?.length ? `<br>'제외'로 고른 ${P.excluded.length}명은 계산에서 뺐습니다: ${P.excluded.map(m => (P.meta.grade || 0) * 10000 + m.cls * 100 + m.no).join(', ')}` : ''}${[...P.allRecs.values()].some(r => r.abs) ? '<br>* 표시는 결시 인정점입니다.' : ''}</div>`);
   } else if (S.semPre){
     const diff = rows.map(r => ({r, p:S.semPre.allRecs.get(semKey(r.cls, r.no))}))
       .filter(({r, p}) => p && ((S.semPre.hasCut && p.ach !== r.ach) || p.grade !== r.grade || Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005));
@@ -1539,7 +1544,7 @@ function renderSemList(){
   let rows = semRows().filter(r => (fc == null || r.cls === fc) && (!q || String(semId(r)).includes(q) || r.name.includes(q)));
   if ($('#sfSort').value === 'rank') rows = rows.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.cls - b.cls || a.no - b.no);
   $('#sList').innerHTML = `<thead><tr><th>학번</th><th>성명</th>${its.map(it => `<th title="${esc(it.label)}">${esc(it.label.length > 8 ? it.label.slice(0, 7) + '…' : it.label)}<br><span style="font-weight:400">${it.ratio != null ? it.ratio + '%' : ''}</span></th>`).join('')}<th>합계</th><th>원점수</th><th>성취도</th><th>등급</th><th>석차</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td>${semId(r)}</td><td>${esc(r.name)}</td>${r.vals.map(v => `<td>${fmtS(v)}</td>`).join('')}<td>${fmtS(r.sum)}</td><td><b>${fmtS(r.raw)}</b></td><td>${esc(r.ach)}</td><td>${r.grade != null ? `<span class="pill gr${r.grade}">${r.grade}</span>` : '—'}</td><td>${r.rank != null ? `${r.rank}${r.tie > 1 ? `(${r.tie})` : ''}/${r.n ?? ''}` : '—'}</td></tr>`).join('') + '</tbody>';
+    rows.map(r => `<tr><td>${semId(r)}</td><td>${esc(r.name)}</td>${r.vals.map((v, i) => `<td>${fmtS(v)}${r.abs?.[i] ? `<sup title="${esc(r.abs[i])} 인정점" style="color:var(--warn)">*</sup>` : ''}</td>`).join('')}<td>${fmtS(r.sum)}</td><td><b>${fmtS(r.raw)}</b></td><td>${esc(r.ach)}</td><td>${r.grade != null ? `<span class="pill gr${r.grade}">${r.grade}</span>` : '—'}</td><td>${r.rank != null ? `${r.rank}${r.tie > 1 ? `(${r.tie})` : ''}/${r.n ?? ''}` : '—'}</td></tr>`).join('') + '</tbody>';
 }
 ['#sfCls', '#sfSort'].forEach(s => $(s).addEventListener('change', renderSemList));
 $('#sfQ').addEventListener('input', renderSemList);
@@ -1561,7 +1566,7 @@ function semPersonHTML(r, forPrint){
     ['과목 평균 대비', subj != null && r.raw != null ? `${fmtS(subj)} (${sign(r.raw - subj)})` : '—']
   ];
   const head = `${M.year ? M.year + '학년도 ' : ''}${M.sem ? M.sem + '학기 ' : ''}학기말`;
-  const itemRows = its.map((it, i) => `<tr><td>${esc(it.cat)}</td><td class="l" style="white-space:normal">${esc(it.label)}</td><td>${it.ratio != null ? it.ratio + '%' : ''}</td><td><b>${fmtS(r.vals[i])}</b></td><td>${fmtS(sm.avg?.vals[i])}</td><td>${fmtS(sm.max?.vals[i])}</td></tr>`).join('') +
+  const itemRows = its.map((it, i) => `<tr><td>${esc(it.cat)}</td><td class="l" style="white-space:normal">${esc(it.label)}</td><td>${it.ratio != null ? it.ratio + '%' : ''}</td><td><b>${fmtS(r.vals[i])}</b>${r.abs?.[i] ? `<br><small style="color:var(--warn)">${esc(r.abs[i])} 인정점</small>` : ''}</td><td>${fmtS(sm.avg?.vals[i])}</td><td>${fmtS(sm.max?.vals[i])}</td></tr>`).join('') +
     `<tr class="sum"><td>합계</td><td class="l">반영비율 적용 합산</td><td>${its.reduce((t, x) => t + (x.ratio || 0), 0)}%</td><td><b>${fmtS(r.sum)}</b></td><td>${fmtS(sm.avg?.sum)}</td><td>${fmtS(sm.max?.sum)}</td></tr>`;
   const itemTable = `<table><colgroup><col style="width:13%"><col style="width:37%"><col><col><col><col></colgroup><thead><tr><th>영역</th><th>명칭</th><th>반영비율</th><th>받은 점수</th><th>수강자 평균</th><th>최고점</th></tr></thead><tbody>${itemRows}</tbody></table>`;
   if (forPrint){
@@ -1619,9 +1624,11 @@ $('#sBtnXlsx').onclick = () => {
   const M = S.sem.meta, its = S.sem.items;
   const wb = XLSX.utils.book_new();
   const add = (aoa, name, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = w.map(x => ({wch:x})); XLSX.utils.book_append_sheet(wb, ws, name); };
-  const sh1 = [['학번', '성명', '반', '번호', ...its.map(it => it.label), '합계', '원점수', '성취도', '석차등급', '석차', '동석차수', '수강자수']];
-  semRows().forEach(r => sh1.push([semId(r), r.name, r.cls, r.no, ...r.vals, r.sum, r.raw, r.ach, r.grade, r.rank, r.tie, r.n]));
-  add(sh1, '학기말성적', [9, 8, 4, 5, ...its.map(() => 12), 8, 7, 7, 8, 6, 8, 8]);
+  const hasAbs = semRows().some(r => r.abs);
+  const sh1 = [['학번', '성명', '반', '번호', ...its.map(it => it.label), '합계', '원점수', '성취도', '석차등급', '석차', '동석차수', '수강자수', ...(hasAbs ? ['결시·인정점'] : [])]];
+  semRows().forEach(r => sh1.push([semId(r), r.name, r.cls, r.no, ...r.vals, r.sum, r.raw, r.ach, r.grade, r.rank, r.tie, r.n,
+    ...(hasAbs ? [r.abs ? its.map((it, i) => r.abs[i] ? `${it.label}: ${r.abs[i]}` : '').filter(Boolean).join(' / ') : ''] : [])]));
+  add(sh1, '학기말성적', [9, 8, 4, 5, ...its.map(() => 12), 8, 7, 7, 8, 6, 8, 8, 24]);
   const sm = S.sem.summ;
   const sh2 = [['영역', '명칭', '반영비율(%)', '수강자 평균', '최고점', '최저점']];
   its.forEach((it, i) => sh2.push([it.cat, it.label, it.ratio, sm.avg?.vals[i] ?? '', sm.max?.vals[i] ?? '', sm.min?.vals[i] ?? '']));
@@ -1642,6 +1649,11 @@ function restoreSem(wb, cfg){
     recs.set(semKey(cls, no), {cls, no, name:cellStr(r[k('성명')]), vals:data.items.map((_, i) => toNum(r[n0 + i])),
       sum:toNum(r[k('합계')]), raw:toNum(r[k('원점수')]), ach:cellStr(r[k('성취도')]), grade:toNum(r[k('석차등급')]),
       rank:toNum(r[k('석차')]), tie:toNum(r[k('동석차수')]), n:toNum(r[k('수강자수')])});
+    const ab = k('결시·인정점') >= 0 ? cellStr(r[k('결시·인정점')]) : '';
+    if (ab){
+      const abs = data.items.map(it => { const m = ab.split(' / ').find(x => x.startsWith(it.label + ': ')); return m ? m.slice(it.label.length + 2) : ''; });
+      if (abs.some(Boolean)) recs.get(semKey(cls, no)).abs = abs;
+    }
   });
   switchExam('학기말');
   S.semReal = S.sem = {...data, recs};
@@ -1684,6 +1696,63 @@ function fillPreFromCut(C, force){
   if (C.final) C.final.forEach((v, i) => { if (force || W.cuts[i] == null) W.cuts[i] = v; });
 }
 const round2 = x => Math.round(x * 100 + 1e-7) / 100;
+/* ---------- 결시생 인정점 (학업성적관리규정 제17조 기준) ----------
+   인정결·병결(기타결): 기준고사 점수 × (결시고사 평균 ÷ 응시고사 평균) × 인정비율, 상한 = 만점 × 인정비율
+   미인정결: 결시고사 최하점 − 1     중간·기말 모두 결시·수행평가 결시: 직접 입력
+   평균은 전입생을 뺀 학생으로 구함. 소수 둘째 자리 반올림 */
+S.abs = {rate:{'인정결':100, '병결':80}, rows:{}, transfer:new Set()};
+const ABS_LABEL = {'인정결':'인정결', '병결':'병결·기타결', '미인정결':'미인정결', '직접':'직접 입력', '제외':'제외'};
+function absAuto(text){
+  const t = norm(text);
+  if (!t) return '';
+  if (t.includes('미인정')) return '미인정결';
+  if (t.includes('병결') || t.includes('기타결') || t.includes('질병')) return '병결';
+  if (t.includes('인정')) return '인정결';
+  if (/휴학|자퇴|전출|퇴학|유예|면제|제적|사망/.test(t)) return '제외';
+  return '?';
+}
+function absInfo(){
+  const mid = S.slots['중간고사'], fin = S.slots['기말고사'];
+  if (!mid?.roster || !fin?.roster) return null;
+  const areas = [...S.perf.values()];
+  const cols = [{key:'mid', label:'중간고사', R:mid.roster, full:toNum(mid.vals[8]) || 100, exam:true},
+                {key:'fin', label:'기말고사', R:fin.roster, full:toNum(fin.vals[8]) || 100, exam:true},
+                ...areas.map(a => ({key:'a:' + a.label, label:a.label, R:a.roster, full:a.full || 100, exam:false}))];
+  const maps = cols.map(c => new Map(c.R.students.map(x => [semKey(x.cls, x.no), x.score])));
+  const stat = cols.map(c => new Map((c.R.statuses || []).map(x => [semKey(x.cls, x.no), x.text])));
+  const tr = S.abs.transfer;
+  const avg = maps.map(m => { const a = [...m].filter(([k]) => !tr.has(k)).map(([, v]) => v); return a.length ? a.reduce((t, x) => t + x, 0) / a.length : null; });
+  const min = maps.map(m => m.size ? Math.min(...m.values()) : null);
+  const keys = new Set(maps.flatMap(m => [...m.keys()]));
+  const entries = [], sugg = [];
+  for (const k of keys){
+    const [cls, no] = k.split('-').map(Number);
+    const v = maps.map(m => m.get(k));
+    if (v[0] == null && !stat[0].get(k) && v[1] != null && !tr.has(k)) sugg.push(k);
+    v.forEach((x, i) => {
+      if (x != null) return;
+      const col = cols[i], text = stat[i].get(k) || '';
+      let auto = absAuto(text);
+      if (!col.exam && auto && auto !== '제외') auto = '';          // 수행평가는 교과 평가계획에 따라 직접 입력
+      if (auto === '?') auto = '';
+      const user = S.abs.rows[k]?.[col.key];
+      const t = user?.t != null ? user.t : auto;
+      let val = null, note = '';
+      if (t === '직접'){ val = toNum(user?.v); if (val == null) note = '점수를 입력하세요'; }
+      else if (t === '인정결' || t === '병결'){
+        const j = i === 0 ? 1 : 0, base = v[j], rate = toNum(S.abs.rate[t]);
+        if (base == null) note = '중간·기말 모두 결시 → 직접 입력';
+        else if (rate == null || !avg[i] || !avg[j]) note = '평균·비율을 구할 수 없음';
+        else { val = round2(Math.min(base * avg[i] / avg[j] * rate / 100, col.full * rate / 100));
+               note = `${fmtS(base)} × ${avg[i].toFixed(2)} ÷ ${avg[j].toFixed(2)} × ${rate}%`; }
+      } else if (t === '미인정결'){ val = Math.max(0, round2(min[i] - 1)); note = `최하점 ${fmtS(min[i])} − 1`; }
+      entries.push({k, cls, no, i, col, text, auto, t, val, note, user:user?.t != null});
+    });
+  }
+  entries.sort((a, b) => a.cls - b.cls || a.no - b.no || a.i - b.i);
+  sugg.sort((a, b) => { const [x1, y1] = a.split('-').map(Number), [x2, y2] = b.split('-').map(Number); return x1 - x2 || y1 - y2; });
+  return {cols, entries, avg, min, sugg};
+}
 function buildPre(){
   const mid = S.slots['중간고사'], fin = S.slots['기말고사'];
   const C = semCutOf(); if (C) fillPreFromCut(C, false);
@@ -1698,13 +1767,23 @@ function buildPre(){
   const fulls = [toNum(mid.vals[8]) || 100, toNum(fin.vals[8]) || 100, ...areas.map(a => a.full || 100)];
   const maps = [mid.roster, fin.roster, ...areas.map(a => a.roster)].map(R => new Map(R.students.map(x => [semKey(x.cls, x.no), x.score])));
   const keys = new Set(maps.flatMap(m => [...m.keys()]));
-  const list = [], missing = [];
+  const AI = absInfo(), absMap = new Map((AI?.entries || []).map(e => [e.k + '|' + e.i, e]));
+  const list = [], missing = [], excluded = [];
   for (const k of keys){
     const [cls, no] = k.split('-').map(Number);
-    const v = maps.map(m => m.get(k));
-    if (v.some(x => x == null)){ missing.push({cls, no}); continue; }
+    const v = maps.map(m => m.get(k)), abs = v.map(() => '');
+    let skip = null;
+    v.forEach((x, i) => {
+      if (x != null || skip) return;
+      const e = absMap.get(k + '|' + i);
+      if (e?.t === '제외'){ skip = 'ex'; return; }
+      if (!e || e.val == null){ skip = 'miss'; return; }
+      v[i] = e.val; abs[i] = ABS_LABEL[e.t] || e.t;
+    });
+    if (skip === 'ex'){ excluded.push({cls, no}); continue; }
+    if (skip === 'miss'){ missing.push({cls, no}); continue; }
     const sum = round2(v.reduce((t, x, i) => t + x / fulls[i] * ratios[i], 0));
-    list.push({id:grade * 10000 + cls * 100 + no, cls, no, score:sum, vals:v});
+    list.push({id:grade * 10000 + cls * 100 + no, cls, no, score:sum, vals:v, abs});
   }
   if (!list.length) return null;
   missing.sort((a, b) => a.cls - b.cls || a.no - b.no);
@@ -1717,7 +1796,7 @@ function buildPre(){
     let ach = '';
     if (hasCut){ ach = 'E'; for (let i = 0; i < 4; i++) if (x.score >= cuts[i] - 1e-9){ ach = ACH[i]; break; } }
     allRecs.set(semKey(x.cls, x.no), {cls:x.cls, no:x.no, name:names?.get(x.id) || '', vals:x.vals, sum:x.score, raw, ach,
-      grade:x.grade, rank:x.rank, tie:x.tie, n:R.N});
+      grade:x.grade, rank:x.rank, tie:x.tie, n:R.N, ...(x.abs.some(Boolean) ? {abs:x.abs} : {})});
   }
   const my = new Set([...(mid.myCls || []), ...(fin.myCls || [])]);
   const recs = new Map([...allRecs].filter(([, r]) => !my.size || my.has(r.cls)));
@@ -1735,10 +1814,76 @@ function buildPre(){
   const meta = {year:toNum(fin.vals[5]) || toNum(mid.vals[5]), sem:toNum(fin.vals[6]) || toNum(mid.vals[6]), grade,
                 subject:fin.vals[9] || mid.vals[9] || C?.subject || '', basis:'미리 계산 · 나이스 마감 전'};
   const ratioSum = ratios.reduce((t, x) => t + x, 0);
-  return {pre:true, meta, items, dist, summ, rooms:[], recs, allRecs, files:[], N:R.N, missing, hasCut, ratioSum};
+  return {pre:true, meta, items, dist, summ, rooms:[], recs, allRecs, files:[], N:R.N, missing, excluded, hasCut, ratioSum};
 }
 let preSig = '';
+function preName(id){
+  for (const ex of ['기말고사', '중간고사']){
+    const o = S.slots[ex]; if (!o) continue;
+    const n = o.names?.get?.(id); if (n) return n;
+    const r = o.ans?.recs?.get?.(ansKey(Math.floor(id / 100) % 100, id % 100)); if (r?.name) return r.name;
+  }
+  return '';
+}
+function renderAbs(){
+  const box = $('#preAbs'); if (!box) return;
+  const A = absInfo();
+  if (!A){ box.innerHTML = ''; return; }
+  const grade = toNum(S.slots['기말고사']?.vals[7]) || toNum(S.slots['중간고사']?.vals[7]) || 0;
+  const idOf = k => { const [c, n] = k.split('-').map(Number); return grade * 10000 + c * 100 + n; };
+  const R = S.abs.rate;
+  const opts = (exam, t) => ['', ...(exam ? ['인정결', '병결', '미인정결'] : []), '직접', '제외']
+    .map(o => `<option value="${o}"${o === t ? ' selected' : ''}>${o ? ABS_LABEL[o] : '— 사유 선택 —'}</option>`).join('');
+  const rows = A.entries.map(e => {
+    const need = e.t !== '제외' && e.val == null;
+    const val = e.t === '직접'
+      ? `<input type="number" step="any" data-abs-v="${e.k}|${e.col.key}" value="${S.abs.rows[e.k]?.[e.col.key]?.v ?? ''}" style="width:80px">`
+      : (e.val != null ? `<b>${fmtS(e.val)}</b>` : (e.t === '제외' ? '<span class="muted">계산 제외</span>' : '—'));
+    return `<tr class="${need ? 'need' : ''}"><td>${idOf(e.k)}</td><td>${esc(preName(idOf(e.k)))}</td><td>${esc(e.col.label)}</td>
+      <td>${e.text ? esc(e.text) : '<span class="muted">빈칸</span>'}</td>
+      <td><select data-abs-t="${e.k}|${e.col.key}">${opts(e.col.exam, e.t)}</select>${!e.user && e.auto ? ' <span class="tag opt" title="일람표에 적힌 사유로 자동 선택">자동</span>' : ''}</td>
+      <td>${val}</td><td class="calc">${esc(e.note)}</td></tr>`;
+  }).join('');
+  const need = A.entries.filter(e => e.t !== '제외' && e.val == null).length;
+  const trList = [...S.abs.transfer].sort();
+  box.innerHTML = `<h3 style="margin:0 0 6px">결시생 · 인정점 <span class="muted" style="font-weight:400">(학업성적관리규정 제17조)</span></h3>
+    <div class="controls" style="gap:8px 14px;margin-bottom:8px;font-size:13px">
+      <label>인정결 <input type="number" step="any" data-rate="인정결" value="${R['인정결'] ?? ''}" style="width:64px;padding:5px 8px">%</label>
+      <label>병결·기타결 <input type="number" step="any" data-rate="병결" value="${R['병결'] ?? ''}" style="width:64px;padding:5px 8px">%</label>
+      <span class="muted">미인정결 = 결시고사 최하점 − 1 · 소수 둘째 자리 반올림</span>
+    </div>
+    ${A.entries.length ? `<div class="tw"><table class="abst"><thead><tr><th>학번</th><th>성명</th><th>항목</th><th>일람표 표시</th><th>결시 사유</th><th>인정점</th><th>계산</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="muted" style="margin:6px 0 0">인정결·병결은 기준고사 점수 × (결시고사 평균 ÷ 응시고사 평균) × 인정비율(상한: 만점 × 인정비율). 중간·기말 모두 결시나 수행평가 결시는 '직접 입력'. 부정행위로 0점 처리된 학생이 최하점이면 미인정결 대신 직접 입력으로 고치세요.</p>
+      ${need ? `<div class="msg warn">⚠️ 사유를 고르지 않았거나 인정점이 비어 있는 ${need}건은 아직 계산에서 빠져 있습니다.</div>` : ''}`
+      : '<p class="muted" style="margin:0">중간·기말·수행평가 점수가 빠진 학생이 없습니다.</p>'}
+    <h3 style="margin:12px 0 6px">전입생 <span class="muted" style="font-weight:400">(인정점 공식의 평균에서 제외)</span></h3>
+    <div class="chips" style="align-items:center">${trList.map(k => `<span class="chip on" style="cursor:default">${idOf(k)} ${esc(preName(idOf(k)))} <button class="chip" data-tr-del="${k}" title="전입생 표시 해제" style="padding:0 6px;margin-left:4px">✕</button></span>`).join('') || '<span class="muted">없음</span>'}
+      <input type="text" id="trInput" inputmode="numeric" placeholder="학번" style="width:90px;padding:5px 8px"><button class="btn ghost" id="trAdd" style="padding:5px 12px">전입생 추가</button></div>
+    ${A.sugg.length ? `<div class="msg info">중간고사 점수 없이 기말고사만 있는 학생(전입생일 수 있음): ${A.sugg.map(k => `${idOf(k)} ${esc(preName(idOf(k)))} <button class="chip" data-tr-add="${k}">전입생으로 표시</button>`).join(' ')}</div>` : ''}`;
+}
+$('#preAbs').addEventListener('change', e => {
+  const el = e.target, d = el.dataset;
+  const setRow = (kk, f) => { const [k, c] = kk.split('|'); const r = S.abs.rows[k] = S.abs.rows[k] || {}; r[c] = {...(r[c] || {}), ...f}; };
+  if (d.absT != null) setRow(d.absT, {t:el.value});
+  else if (d.absV != null) setRow(d.absV, {t:'직접', v:toNum(el.value)});
+  else if (d.rate) S.abs.rate[d.rate] = toNum(el.value);
+  else return;
+  recompute();
+});
+$('#preAbs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const grade = toNum(S.slots['기말고사']?.vals[7]) || toNum(S.slots['중간고사']?.vals[7]) || 0;
+  if (b.dataset.trDel){ S.abs.transfer.delete(b.dataset.trDel); recompute(); }
+  else if (b.dataset.trAdd){ S.abs.transfer.add(b.dataset.trAdd); recompute(); }
+  else if (b.id === 'trAdd'){
+    const id = toNum($('#trInput').value.trim());
+    if (id == null || (grade && Math.floor(id / 10000) !== grade)) return alert('학번(예: 20512)을 입력하세요.');
+    S.abs.transfer.add(`${Math.floor(id / 100) % 100}-${id % 100}`); recompute();
+  }
+});
+$('#preAbs').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'trInput') $('#trAdd').click(); });
 function renderPreBox(){
+  renderAbs();
   const mid = S.slots['중간고사'], fin = S.slots['기말고사'], C = semCutOf();
   const chip = (ok, t) => `<span class="chip${ok ? ' on' : ''}" style="cursor:default">${ok ? '✓' : '○'} ${t}</span>`;
   $('#preStat').innerHTML = [
@@ -2014,7 +2159,7 @@ $('#btnSaveJson').onclick = () => {
   const data = {app:WORK_APP, ver:1, savedAt:new Date().toISOString(), exam:S.exam, style:S.style,
     pcts:$$('.pct').map(e => e.value), sdMode:$('#sdMode').value, slots,
     sem:S.semReal || null, semCur:S.semCur || null, semTxt:$('#nSem').textContent,
-    perf:[...S.perf.values()], semCut:S.semCut || null, preW:S.preW};
+    perf:[...S.perf.values()], semCut:S.semCut || null, preW:S.preW, abs:S.abs};
   const o = slots['기말고사'] || slots['중간고사'];
   const y = o ? o.vals[5] : (S.sem?.meta?.year ?? ''), sm = o ? o.vals[6] : (S.sem?.meta?.sem ?? '');
   const subj = (o ? o.vals[9] : '') || S.sem?.meta?.subject || '';
@@ -2094,6 +2239,7 @@ async function openWork(f, handle){
     $('#dropSem').classList.toggle('ok', !!S.semReal); $('#nSem').textContent = S.semReal ? (d.semTxt || '') : '';
     S.perf = new Map((d.perf || []).map(a => [a.label, a])); S.semCut = d.semCut || null;
     S.preW = d.preW && d.preW.area ? d.preW : {mid:null, fin:null, area:{}, cuts:[null, null, null, null]};
+    S.abs = d.abs && d.abs.rows ? {rate:d.abs.rate || {'인정결':100, '병결':80}, rows:d.abs.rows, transfer:new Set(d.abs.transfer || [])} : {rate:{'인정결':100, '병결':80}, rows:{}, transfer:new Set()};
     preSig = '#'; updatePerfUI();
     if (Array.isArray(d.pcts)) $$('.pct').forEach((e, i) => { if (d.pcts[i] != null && d.pcts[i] !== '') e.value = d.pcts[i]; });
     $('#sdMode').value = d.sdMode === 'sample' ? 'sample' : 'pop';
