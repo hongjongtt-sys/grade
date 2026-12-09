@@ -121,6 +121,8 @@ tr.mine td:first-child{box-shadow:inset 3px 0 0 var(--green)}
 .gr1{color:var(--blue)}.gr2{color:var(--green)}.gr3{color:var(--tx)}.gr4{color:var(--warn)}.gr5{color:var(--red)}
 .anst th{position:static;background:#f1f3f8;min-width:56px}
 .anst td{min-width:34px}
+tr.diffrow td{background:rgba(255,184,92,.14)}
+tr.diffrow td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
 .abst td,.abst th{white-space:normal;word-break:keep-all}
 .abst select,.abst input{padding:5px 8px;font-size:13px;width:auto;min-width:0}
 .abst tr.need td{background:rgba(255,184,92,.10)}
@@ -409,6 +411,9 @@ body.viewing{overflow:hidden}
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px">
           <h2 id="sTitle" style="margin:0"></h2>
           <div class="controls noprint">
+            <div class="seg" id="semViewSeg" style="display:none" title="나이스 최종 일람표 / 미리 계산 결과 중 무엇을 볼지 고릅니다">
+              <button data-v="final">나이스 최종</button><button data-v="pre">미리 계산</button>
+            </div>
             <button class="btn" id="sBtnXlsx">⬇ 엑셀 내려받기</button>
             <button class="btn ghost" id="sBtnPrint">🖨 인쇄</button>
           </div>
@@ -1082,7 +1087,7 @@ function recompute(){
   const ok = !!S.roster;
   applyMode();
   updateSegDots();
-  if (S.exam === '학기말'){ $('#bannerArea').innerHTML = ''; $('#results').classList.add('hide'); S.R = null; S.semPre = buildPre(); S.sem = S.semReal || S.semPre; renderPreBox(); renderSem(); return; }
+  if (S.exam === '학기말'){ $('#bannerArea').innerHTML = ''; $('#results').classList.add('hide'); S.R = null; S.semPre = buildPre(); S.sem = (S.semReal && (S.semView !== 'pre' || !S.semPre)) ? S.semReal : (S.semPre || S.semReal); renderPreBox(); renderSem(); return; }
   $('#semResults').classList.add('hide');
   if (ok && S.exam !== '학기말'){
     if (opt.cuts.some(v => v == null)) banner.push(`<div class="card msg warn" style="margin:0 0 16px">⚠️ 분할점수 4개를 모두 넣어야 성취도가 계산됩니다. (등급·석차는 계산됨)</div>`);
@@ -1474,7 +1479,7 @@ bindDrop('#dropSem', '#fSem', async files => {
   for (const f of files){
     try {
       const P = parseSemSheet(await readFile(f));
-      if (!S.semReal) S.semReal = {meta:{...P.meta}, items:P.items, dist:P.dist, summ:P.summ, rooms:[], recs:new Map(), files:[]};
+      if (!S.semReal){ S.semReal = {meta:{...P.meta}, items:P.items, dist:P.dist, summ:P.summ, rooms:[], recs:new Map(), files:[]}; S.semView = 'final'; }
       else {
         const same = norm(S.semReal.meta.subject) === norm(P.meta.subject) && S.semReal.items.length === P.items.length && S.semReal.items.every((it, i) => it.label === P.items[i].label);
         if (!same){ msgs.push(`<div class="msg err">⚠️ ${esc(f.name)}: 과목 또는 평가 항목이 먼저 올린 파일과 달라 건너뛰었습니다.</div>`); continue; }
@@ -1502,6 +1507,9 @@ function renderSem(){
   const box = $('#semResults');
   if (!S.sem){ box.classList.add('hide'); return; }
   box.classList.remove('hide');
+  const both = !!(S.semReal && S.semPre);
+  $('#semViewSeg').style.display = both ? '' : 'none';
+  $$('#semViewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === (S.sem.pre ? 'pre' : 'final')));
   const M = S.sem.meta, rows = semRows(), its = S.sem.items, sm = S.sem.summ;
   const N = rows.find(r => r.n != null)?.n;
   $('#sTitle').innerHTML = `${esc(M.subject || '과목')} <span class="muted" style="font-weight:500">· ${M.year ? M.year + '학년도 ' : ''}${M.sem ? M.sem + '학기 ' : ''}${M.grade ? M.grade + '학년 ' : ''}학기말${M.basis ? ' (' + esc(M.basis) + ')' : ''}</span>`;
@@ -1522,6 +1530,7 @@ function renderSem(){
     if (cmp) w.push(diff.length
       ? `<div class="msg warn">⚠️ 미리 계산과 나이스 최종 값이 다른 학생 ${diff.length}명 (미리 계산 → 나이스): ${diff.slice(0, 15).map(({r, p}) => `${semId(r)} ${p.ach || '—'}/${p.grade}등급 → ${esc(r.ach)}/${r.grade ?? '—'}등급${Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005 ? ` (합계 ${fmtS(p.sum)} → ${fmtS(r.sum)})` : ''}`).join(', ')}${diff.length > 15 ? ' …' : ''}</div>`
       : `<div class="msg ok">✓ 미리 계산과 나이스 최종 값(합계·성취도·석차등급)이 ${cmp}명 모두 같습니다.</div>`);
+    if (diff.length) w.push(`<div class="msg info">학생 목록에서 주황색 줄이 미리 계산과 다른 학생입니다(줄에 마우스를 올리면 미리 계산 값). 다른 반 예상 성적은 위 '미리 계산' 단추로 볼 수 있습니다.</div>`);
   }
   const noRank = rows.filter(r => r.rank == null);
   if (noRank.length) w.push(`<div class="msg warn">⚠️ 석차가 비어 있는 학생 ${noRank.length}명: ${noRank.map(r => semId(r) + (r.name ? ' ' + esc(r.name) : '')).join(', ')} (미이수·미응시 등)</div>`);
@@ -1546,13 +1555,23 @@ function renderSem(){
   renderSemList();
   if (S.semCur && rows.some(r => semId(r) === S.semCur)) semShow(S.semCur); else $('#sPOut').innerHTML = `<div class="card muted">반을 고르거나 학번을 입력하세요.</div>`;
 }
+$$('#semViewSeg button').forEach(b => b.onclick = () => { S.semView = b.dataset.v; recompute(); });
+function preDiff(r){
+  if (S.sem?.pre || !S.semPre) return '';
+  const p = S.semPre.allRecs.get(semKey(r.cls, r.no)); if (!p) return '';
+  const d = [];
+  if (Math.abs((p.sum ?? 0) - (r.sum ?? 0)) > 0.005) d.push(`합계 ${fmtS(p.sum)}`);
+  if (S.semPre.hasCut && p.ach !== r.ach) d.push(`성취도 ${p.ach || '—'}`);
+  if (p.grade !== r.grade) d.push(`${p.grade}등급`);
+  return d.length ? '미리 계산: ' + d.join(' · ') : '';
+}
 function renderSemList(){
   if (!S.sem) return;
   const its = S.sem.items, fc = toNum($('#sfCls').value), q = $('#sfQ').value.trim();
   let rows = semRows().filter(r => (fc == null || r.cls === fc) && (!q || String(semId(r)).includes(q) || r.name.includes(q)));
   if ($('#sfSort').value === 'rank') rows = rows.sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.cls - b.cls || a.no - b.no);
   $('#sList').innerHTML = `<thead><tr><th>학번</th><th>성명</th>${its.map(it => `<th title="${esc(it.label)}">${esc(it.label.length > 8 ? it.label.slice(0, 7) + '…' : it.label)}<br><span style="font-weight:400">${it.ratio != null ? it.ratio + '%' : ''}</span></th>`).join('')}<th>합계</th><th>원점수</th><th>성취도</th><th>등급</th><th>석차</th></tr></thead><tbody>` +
-    rows.map(r => `<tr><td>${semId(r)}</td><td>${esc(r.name)}</td>${r.vals.map((v, i) => `<td>${fmtS(v)}${r.abs?.[i] ? `<sup title="${esc(r.abs[i])} 인정점" style="color:var(--warn)">*</sup>` : ''}</td>`).join('')}<td>${fmtS(r.sum)}</td><td><b>${fmtS(r.raw)}</b></td><td>${esc(r.ach)}</td><td>${r.grade != null ? `<span class="pill gr${r.grade}">${r.grade}</span>` : '—'}</td><td>${r.rank != null ? `${r.rank}${r.tie > 1 ? `(${r.tie})` : ''}/${r.n ?? ''}` : '—'}</td></tr>`).join('') + '</tbody>';
+    rows.map(r => { const df = preDiff(r); return `<tr${df ? ` class="diffrow" title="${esc(df)}"` : ''}><td>${semId(r)}</td><td>${esc(r.name)}</td>${r.vals.map((v, i) => `<td>${fmtS(v)}${r.abs?.[i] ? `<sup title="${esc(r.abs[i])} 인정점" style="color:var(--warn)">*</sup>` : ''}</td>`).join('')}<td>${fmtS(r.sum)}</td><td><b>${fmtS(r.raw)}</b></td><td>${esc(r.ach)}</td><td>${r.grade != null ? `<span class="pill gr${r.grade}">${r.grade}</span>` : '—'}</td><td>${r.rank != null ? `${r.rank}${r.tie > 1 ? `(${r.tie})` : ''}/${r.n ?? ''}` : '—'}</td></tr>`; }).join('') + '</tbody>';
 }
 ['#sfCls', '#sfSort'].forEach(s => $(s).addEventListener('change', renderSemList));
 $('#sfQ').addEventListener('input', renderSemList);
@@ -1675,7 +1694,7 @@ function restoreSem(wb, cfg){
     }
   });
   switchExam('학기말');
-  S.semReal = S.sem = {...data, recs};
+  S.semReal = S.sem = {...data, recs}; S.semView = 'final';
   S.semCur = null;
   $('#dropSem').classList.add('ok');
   $('#nSem').textContent = `✓ 결과 파일에서 복원 · ${recs.size}명`;
@@ -2256,7 +2275,7 @@ async function openWork(f, handle){
     if (V.mode) closeViewer();
     S.slots = {};
     ['중간고사', '기말고사'].forEach(ex => { if (d.slots[ex]) S.slots[ex] = {...d.slots[ex], msgs:{}}; });
-    S.semReal = S.sem = d.sem || null; S.semCur = d.semCur || null;
+    S.semReal = S.sem = d.sem || null; S.semCur = d.semCur || null; S.semView = 'final';
     $('#dropSem').classList.toggle('ok', !!S.semReal); $('#nSem').textContent = S.semReal ? (d.semTxt || '') : '';
     S.perf = new Map((d.perf || []).map(a => [a.label, a])); S.semCut = d.semCut || null;
     S.preW = d.preW && d.preW.area ? d.preW : {mid:null, fin:null, area:{}, cuts:[null, null, null, null]};
